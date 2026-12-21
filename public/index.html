@@ -40,23 +40,23 @@
   <dl class="keys">
     <dt>Mozgás, ugrás</dt><dd><kbd>A</kbd> <kbd>D</kbd> <kbd>W</kbd> vagy nyilak és szóköz</dd>
     <dt>Felvillanás</dt><dd><kbd>E</kbd></dd>
-    <dt>Vissza a rajthoz</dt><dd><kbd>R</kbd></dd>
-    <dt class="p2">2. játékos</dt><dd class="p2">nyilak, <kbd>.</kbd> felvillan, <kbd>-</kbd> rajthoz</dd>
+    <dt>Vissza a mécseshez</dt><dd><kbd>R</kbd></dd>
+    <dt class="p2">2. játékos</dt><dd class="p2">nyilak, <kbd>.</kbd> felvillan, <kbd>-</kbd> vissza</dd>
   </dl>
   <button class="quiet" id="leave" type="button">Kilépés a szobából</button>
 </section>
 
 <div id="hud" hidden>
-  <div id="hudText"><strong id="lvName"></strong><span id="lvHint"></span></div>
+  <div id="hudText"><strong id="lvName"></strong><span id="lvChapter"></span><span id="lvHint"></span></div>
   <div id="hudBtns">
     <button id="mute" type="button">Hang ki</button>
-    <button id="restart" type="button">Pálya elölről</button>
+    <button id="restart" type="button">Fejezet újra</button>
     <button id="toLobby" type="button">Lobbi</button>
   </div>
 </div>
 <div id="touch" hidden>
   <div><button data-k="1" aria-label="Balra">◀</button><button data-k="2" aria-label="Jobbra">▶</button></div>
-  <div><button data-a="respawn" aria-label="Vissza a rajthoz">↺</button><button data-a="flare" aria-label="Felvillanás">✦</button><button data-k="4" aria-label="Ugrás">▲</button></div>
+  <div><button data-a="respawn" aria-label="Vissza a mécseshez">↺</button><button data-a="flare" aria-label="Felvillanás">✦</button><button data-k="4" aria-label="Ugrás">▲</button></div>
 </div>
 <div id="toast" role="status" hidden></div>
 <script type="module" src="/client.js"></script>

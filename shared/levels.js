@@ -1,98 +1,247 @@
-// Pályák. Minden koordináta csempében értendő (1 csempe = 32 px), y lefelé nő.
-// A pálya 22 csempe magas, a talaj teteje jellemzően y = 19.
+// Pályák. Egy pálya 6 fejezetből áll, minden fejezet végén mécses (ellenőrzőpont) van.
+// Koordináták csempében (1 csempe = 32 px), y lefelé nő, a pálya 22 magas, a talaj teteje y = 19.
 //
-// solids: [x, y, w, h]            tömör talaj/fal
-// water:  [x, y, w, h]            aki beleesik, a rajtnál éled újra
-// embers: [x, y]                  parázs, mindet a toronyhoz kell vinni
-// beacon: [x, y]                  a torony talppontja (4 csempe széles zóna)
-// plates: {id, x, y, w, need, latch}   nyomólap; latch = benyomva marad
-// gates:  {on, x, y, w, h}        kapu, nyitva van, ha bármelyik `on` lap aktív
-// blocks: {x, y, w, h, need}      láda, `need` ember tudja eltolni
-// lights: [x, y, w]               fénypalló: akkor szilárd, ha legalább ketten világítják
-// lifts:  {x, y, w, to, need}     lift, `need` emberrel indul `to` magasságba
-//
-// need: szám, vagy 'all' = mindenki
-const lights = (x, y, count) => Array.from({ length: count }, (_, i) => [x + i * 2, y, 2]);
+// Egy fejezet a saját bal szélétől számol, és ezeket adhatja vissza:
+//   w        szélesség (utána jön automatikusan a mécses és a fejezetkapu)
+//   solids, water: [x, y, w, h]      embers: [x, y]
+//   plates:  {id, x, y, w, need, latch}      latch = benyomva marad
+//   gates:   {on, x, y, w, h, low}           low = lesüllyedő, átmászható kapu
+//   blocks:  {x, y, w, h, need}
+//   lights:  [x, y, w]   legalább ketten kellenek a közelébe
+//   crumbles:[x, y, w]   rálépés után leomlik, majd visszanő
+//   lifts:   {x, y, w, to, need} vagy {x, y, w, to, on}   on = nyomólap mozgatja
+// Az első paraméter mindig a létszám (n), hogy a tornyok magassága ahhoz igazodjon.
 
-export const LEVELS = [
-  {
-    name: 'Első szikra',
+const G = 19;
+const floor = (x, w) => [x, G, w, 3];
+const water = (x, w) => [x, 20.5, w, 1.5];
+// k ember fejéről épp elérhető magasság (k-1 emberéről még nem)
+const below = (n, k) => Math.min(k, n - 1);
+const reach = (n, k) => below(n, k) + 2;
+const range = (m, f) => Array.from({ length: m }, (_, i) => f(i));
+const wall = (x, top) => [x, 0, 1, top];
+
+export const SECTIONS = {
+  // Kapu, amin csak toronyból lehet átjutni.
+  toronykapu: {
     hint: 'Álljatok egymás fejére, úgy átértek a kapun. A túloldali lap kinyitja.',
-    w: 46, spawn: [3, 19],
-    solids: [[0, 19, 28, 3], [31, 19, 15, 3], [35, 17, 3, 2]],
-    water: [[28, 20.5, 3, 1.5]],
-    embers: [[36.5, 16.2]],
-    beacon: [40, 19],
-    plates: [{ id: 'a', x: 20, y: 19, w: 2, need: 1, latch: true }],
-    gates: [{ on: ['a'], x: 15, y: 16, w: 1, h: 3 }],
+    make: (n, k = 1, m = 1) => ({
+      w: 21 + 12 * (m - 1), solids: [floor(0, 21 + 12 * (m - 1))],
+      gates: range(m, (j) => ({ on: [`a${j}`], x: 14 + 12 * j, y: G - reach(n, k), w: 1, h: reach(n, k), low: true })),
+      plates: range(m, (j) => ({ id: `a${j}`, x: 17 + 12 * j, y: G, w: 2, need: 1, latch: true })),
+    }),
   },
-  {
-    name: 'Tartsd nyitva',
-    hint: 'A lap csak addig nyitja a kaput, amíg áll rajta valaki.',
-    w: 46, spawn: [2, 19],
-    solids: [[0, 19, 46, 3], [15, 0, 1, 14], [37, 0, 1, 14]],
-    water: [],
-    embers: [[43, 18]],
-    beacon: [22, 19],
-    plates: [
-      { id: 'a', x: 10, y: 19, w: 2, need: 1 },
-      { id: 'b', x: 18, y: 19, w: 2, need: 1 },
-      { id: 'c', x: 30, y: 19, w: 2, need: 1 },
-      { id: 'd', x: 40, y: 19, w: 1, need: 1 },
-    ],
-    gates: [
-      { on: ['a', 'b'], x: 15, y: 14, w: 1, h: 5 },
-      { on: ['c', 'd'], x: 37, y: 14, w: 1, h: 5 },
-    ],
+  // Ajtók, amiket mindig tartania kell valakinek.
+  valto: {
+    hint: 'A lap csak addig nyitja a kaput, amíg áll rajta valaki. Váltsátok egymást!',
+    make: (n, m = 1) => ({
+      w: 21 + 12 * (m - 1),
+      solids: [floor(0, 21 + 12 * (m - 1)), ...range(m, (j) => wall(14 + 12 * j, 14))],
+      gates: range(m, (j) => ({ on: [`a${j}`, `b${j}`], x: 14 + 12 * j, y: 14, w: 1, h: 5 })),
+      plates: range(m, (j) => [
+        { id: `a${j}`, x: 10 + 12 * j, y: G, w: 2, need: 1 },
+        { id: `b${j}`, x: 17 + 12 * j, y: G, w: 2, need: 1 },
+      ]).flat(),
+    }),
   },
-  {
-    name: 'Nehéz láda',
+  // Láda mint lépcső.
+  szikla: {
     hint: 'A ládát csak együtt bírjátok el. Toljátok a sziklához, és lépjetek fel róla!',
-    w: 52, spawn: [2, 19],
-    solids: [[0, 19, 38, 3], [24, 15, 14, 4], [41, 19, 11, 3]],
-    water: [[38, 20.5, 3, 1.5]],
-    embers: [[34, 12.6]],
-    beacon: [46, 19],
-    blocks: [{ x: 13, y: 17, w: 2, h: 2, need: 'all' }],
+    make: () => ({
+      w: 29, solids: [floor(0, 29), [21, 15, 6, 4]], embers: [[25, 14]],
+      blocks: [{ x: 10, y: 17, w: 2, h: 2, need: 'all' }],
+    }),
   },
-  {
-    name: 'Kettős fény',
+  // Láda és torony együtt.
+  ladatorony: {
+    hint: 'A láda önmagában kevés. Építsetek rá tornyot!',
+    make: () => ({
+      w: 28, solids: [floor(0, 28)],
+      blocks: [{ x: 10, y: 17, w: 2, h: 2, need: 'all' }],
+      gates: [{ on: ['a'], x: 21, y: 14, w: 1, h: 5, low: true }],
+      plates: [{ id: 'a', x: 24, y: G, w: 2, need: 1, latch: true }],
+    }),
+  },
+  // Láda a gödörbe, ott nyomja a lapot.
+  godor: {
+    hint: 'A láda is le tud nyomni egy lapot. Toljátok a gödörbe!',
+    make: (n, m = 1) => {
+      const w = 27 + 17 * (m - 1), solids = [], cuts = range(m, (j) => 17 + 17 * j);
+      let x = 0;
+      for (const c of cuts) { solids.push(floor(x, c - x), [c, 21, 2.5, 1], wall(c + 6, 14)); x = c + 2.5; }
+      solids.push(floor(x, w - x));
+      return {
+        w, solids,
+        blocks: cuts.map((c) => ({ x: c - 7, y: 17, w: 2, h: 2, need: 'all' })),
+        plates: cuts.map((c, j) => ({ id: `a${j}`, x: c, y: 21, w: 2.5, need: 1 })),
+        gates: cuts.map((c, j) => ({ on: [`a${j}`], x: c + 6, y: 14, w: 1, h: 5 })),
+      };
+    },
+  },
+  // Fénypalló: hossz, hézag, hullámzás, és magasan lógó parázs (k ember fejéről érhető el).
+  fenyhid: {
     hint: 'A fénypalló csak akkor tart meg, ha legalább ketten vagytok a közelében.',
-    w: 56, spawn: [2, 19],
-    solids: [[0, 19, 12, 3], [26, 17, 4, 5], [44, 19, 12, 3]],
-    water: [[12, 20.5, 14, 1.5], [30, 20.5, 14, 1.5]],
-    embers: [[19, 18], [37, 16]],
-    beacon: [49, 19],
-    lights: [...lights(12, 19, 7), ...lights(30, 17, 7)],
+    make: (n, len = 6, gap = 0, wave = 0, k = 0) => {
+      const step = 2 + gap, y = (i) => G - (wave ? [0, 1, 2, 1][i % 4] : 0);
+      const end = 8 + gap + len * step, mid = Math.floor(len / 2);
+      const h = k ? 1.4 + below(n, k) * 0.95 + 2.5 : 1;
+      return {
+        w: end + 3, solids: [floor(0, 8), floor(end, 3)], water: [water(8, end - 8)],
+        lights: range(len, (i) => [8 + gap + i * step, y(i), 2]),
+        embers: [[8 + gap + mid * step + 1, y(mid) - h]],
+      };
+    },
   },
-  {
-    name: 'Közös lift',
-    hint: 'A lift akkor indul, ha mindenki rajta áll. Az egyik parázshoz emelni kell valakit.',
-    w: 54, spawn: [2, 19],
-    solids: [[0, 19, 9, 3], [9, 20, 6, 2], [15, 10, 20, 12], [22, 7, 3, 1], [35, 19, 19, 3]],
-    water: [],
-    embers: [[23.5, 6.2], [32, 9]],
-    beacon: [46, 19],
-    lifts: [{ x: 9, y: 19, w: 6, to: 10, need: 'all' }],
+  // Közös lift, fent polc a parázzsal.
+  lift: {
+    hint: 'A lift akkor indul, ha mindenki rajta áll. A parázshoz fel kell emelni valakit.',
+    make: (n, h = 7, k = 1) => ({
+      w: 32, solids: [floor(0, 9), [9, 20, 6, 2], [15, G - h, 14, h + 3], [21, G - h - reach(n, k), 3, 1], floor(29, 3)],
+      embers: [[22.5, G - h - reach(n, k) - 0.8]],
+      lifts: [{ x: 9, y: G, w: 6, to: G - h, need: 'all' }],
+    }),
   },
-  {
-    name: 'A nagy torony',
-    hint: 'Minden, amit tanultatok. A láda is le tud nyomni egy lapot.',
-    w: 84, spawn: [2, 19],
-    solids: [[0, 19, 18, 3], [18, 21, 2.5, 1], [20.5, 19, 8.5, 3], [24, 0, 1, 14], [43, 19, 15, 3], [58, 20, 6, 2], [64, 10, 20, 12]],
-    water: [[29, 20.5, 14, 1.5]],
-    embers: [[36, 18], [69, 9]],
-    beacon: [76, 10],
-    blocks: [{ x: 11, y: 17, w: 2, h: 2, need: 'all' }],
-    plates: [
-      { id: 'a', x: 18, y: 21, w: 2.5, need: 1 },
-      { id: 'b', x: 53, y: 19, w: 2, need: 1, latch: true },
-    ],
-    gates: [
-      { on: ['a'], x: 24, y: 14, w: 1, h: 5 },
-      { on: ['b'], x: 48, y: 16, w: 1, h: 3 },
-    ],
-    lights: lights(29, 19, 7),
-    lifts: [{ x: 58, y: 19, w: 6, to: 10, need: 'all' }],
+  // Ugrálós rész oszlopokon.
+  oszlopok: {
+    hint: 'Oszlopról oszlopra! Aki vízbe esik, a mécsesnél kezdi újra.',
+    make: (n, count = 4, pw = 3, gap = 3) => {
+      const y = (i) => G - [0, 1, 2, 1, 0, 2][i % 6];
+      const step = pw + gap, end = 8 + gap + count * step;
+      const mid = Math.floor(count / 2);
+      return {
+        w: end + 3, solids: [floor(0, 8), ...range(count, (i) => [8 + gap + i * step, y(i), pw, 22 - y(i)]), floor(end, 3)],
+        water: [water(8, gap), ...range(count, (i) => water(8 + gap + i * step + pw, gap))],
+        embers: [[8 + gap + mid * step + pw / 2, y(mid) - 1.2]],
+      };
+    },
   },
-];
+  // Keskeny lap, amire csak toronyban fértek rá.
+  toronylap: {
+    hint: 'A keskeny lapon egyszerre csak egy lámpás fér el. A többiek másszanak a fejére!',
+    make: (n, k = 2) => ({
+      w: 21, solids: [floor(0, 21), [9.5, 17, 2, 2], wall(17, 14)],
+      plates: [{ id: 'a', x: 13, y: G, w: 0.7, need: Math.min(n, k), latch: true }],
+      gates: [{ on: ['a'], x: 17, y: 14, w: 1, h: 5 }],
+    }),
+  },
+  // Egyikük fent, a többiek lent.
+  emelet: {
+    hint: 'Valakit emeljetek fel az emeletre. Ő fentről, ti lentről nyittok ajtót egymásnak.',
+    make: (n, k = 1) => {
+      const y = G - reach(n, k);
+      return {
+        w: 25, solids: [floor(0, 25), [9, y, 9, 1], wall(17, y - 4)],
+        plates: [{ id: 'a', x: 12, y, w: 2, need: 1 }, { id: 'b', x: 20, y: G, w: 2, need: 1 }],
+        gates: [
+          { on: ['a'], x: 17, y: y + 1, w: 1, h: G - y - 1 },
+          { on: ['b'], x: 17, y: y - 4, w: 1, h: 4 },
+        ],
+      };
+    },
+  },
+  // Omló kövek.
+  omlo: {
+    hint: 'Ezek a kövek leomlanak alattatok, aztán visszanőnek. Ne álljatok meg!',
+    make: (n, len = 5, gap = 0, wave = 0) => {
+      const step = 2 + gap, end = 8 + gap + len * step;
+      return {
+        w: end + 3, solids: [floor(0, 8), floor(end, 3)], water: [water(8, end - 8)],
+        crumbles: range(len, (i) => [8 + gap + i * step, G - (wave ? [0, 1, 2, 1][i % 4] : 0), 2]),
+      };
+    },
+  },
+  // A liftet más kezeli, mint aki utazik rajta.
+  liftkezelo: {
+    hint: 'A liftet nyomólap mozgatja. Aki lent marad, azt fentről tudjátok felhozni.',
+    make: (n, h = 6) => ({
+      w: 30, solids: [floor(0, 14), [14, 20, 5, 2], [19, G - h, 9, h + 3], floor(28, 2)],
+      plates: [{ id: 'a', x: 8, y: G, w: 1.5, need: 1 }, { id: 'b', x: 23, y: G - h, w: 2, need: 1 }],
+      lifts: [{ x: 14, y: G, w: 5, to: G - h, on: ['a', 'b'] }],
+    }),
+  },
+  // Magas perem: az első toronyból jut fel, és ő emeli fel a többieket.
+  perem: {
+    hint: 'Emeljetek fel valakit a peremre. Ő aztán felviszi a többieket.',
+    make: (n, k = 1) => {
+      const h = reach(n, k);
+      return {
+        w: 26, solids: [floor(0, 8), [8, 20, 6, 2], [14, G - h, 10, h + 3], floor(24, 2)],
+        plates: [{ id: 'a', x: 19, y: G - h, w: 2, need: 1 }],
+        lifts: [{ x: 8, y: G, w: 6, to: G - h, on: ['a'] }],
+      };
+    },
+  },
+  // Magasan lógó parazsak.
+  fuggo: {
+    hint: 'A magasan lógó parazsat csak valakinek a fejéről ugorva éritek el.',
+    make: (n, k = 1, m = 1) => ({
+      w: 14 + 7 * (m - 1) + 2, solids: [floor(0, 14 + 7 * (m - 1) + 2)],
+      embers: range(m, (j) => [12 + 7 * j, G - (3.9 + 0.95 * below(n, k))]),
+    }),
+  },
+};
+
+// [név, ...hat fejezet]; egy fejezet: [típus, ...paraméterek]
+export const LEVELS = [
+  // I. Alkony
+  ['Első szikra', ['toronykapu', 1], ['valto', 1], ['szikla'], ['fenyhid', 5], ['lift', 6, 1], ['oszlopok', 3, 4, 2]],
+  ['Vállvetve', ['fuggo', 1], ['toronykapu', 1], ['oszlopok', 3, 4, 2.5], ['valto', 1], ['godor', 1], ['fenyhid', 6]],
+  ['Emelj fel', ['perem', 1], ['fuggo', 1], ['omlo', 4], ['toronylap', 2], ['fenyhid', 6], ['liftkezelo', 6]],
+  ['Két szint', ['emelet', 1], ['valto', 2], ['oszlopok', 4, 3, 2.5], ['szikla'], ['perem', 1], ['omlo', 5]],
+  ['Lámpások útja', ['toronykapu', 1, 2], ['liftkezelo', 7], ['fenyhid', 8], ['godor', 1], ['toronylap', 2], ['oszlopok', 4, 3, 3]],
+  ['Alkonyi vizsga', ['emelet', 1], ['fenyhid', 6, 0, 1], ['ladatorony'], ['fuggo', 1, 2], ['lift', 8, 1], ['omlo', 6]],
+  // II. Erdő
+  ['Mohos kövek', ['oszlopok', 5, 2, 2.5], ['toronykapu', 2], ['fenyhid', 5, 1], ['valto', 2], ['perem', 2], ['omlo', 4, 1]],
+  ['Lombkorona', ['perem', 2], ['emelet', 2], ['oszlopok', 5, 3, 3], ['toronylap', 3], ['fenyhid', 8, 0, 1], ['fuggo', 2]],
+  ['Rönkhordók', ['godor', 1], ['ladatorony'], ['omlo', 5, 1], ['szikla'], ['valto', 2], ['godor', 2]],
+  ['Szentjánosbogár', ['fenyhid', 6, 0, 0, 1], ['fuggo', 2], ['fenyhid', 6, 1], ['liftkezelo', 8], ['oszlopok', 5, 2, 3], ['fenyhid', 8, 0, 1]],
+  ['Bagolylépcső', ['lift', 8, 2], ['toronykapu', 2, 2], ['omlo', 6, 1], ['emelet', 2], ['perem', 2], ['oszlopok', 6, 2, 3]],
+  ['Az erdő szíve', ['valto', 3], ['fenyhid', 7, 1], ['toronylap', 4], ['godor', 2], ['fuggo', 2, 2], ['omlo', 7, 1]],
+  // III. Parázs
+  ['Hamueső', ['omlo', 6, 1.5], ['toronykapu', 2, 2], ['fenyhid', 6, 1, 1], ['ladatorony'], ['oszlopok', 6, 1.5, 3], ['lift', 9, 2]],
+  ['Izzó hidak', ['fenyhid', 8, 1], ['omlo', 7, 1, 1], ['fuggo', 2, 2], ['fenyhid', 8, 0, 0, 2], ['perem', 2], ['oszlopok', 7, 2, 3]],
+  ['Kohó', ['godor', 2], ['liftkezelo', 9], ['toronylap', 4], ['omlo', 8, 1], ['emelet', 2], ['ladatorony']],
+  ['Kéményseprők', ['lift', 10, 2], ['perem', 2], ['valto', 3], ['oszlopok', 6, 1.5, 3], ['toronykapu', 2, 3], ['omlo', 6, 1.5, 1]],
+  ['Szikraeső', ['fuggo', 2, 3], ['fenyhid', 8, 1, 1], ['omlo', 8, 1.5], ['emelet', 2], ['godor', 2], ['fenyhid', 10, 0, 0, 2]],
+  ['Tűzpróba', ['oszlopok', 8, 1.5, 3], ['toronykapu', 2, 3], ['fenyhid', 9, 1.5], ['lift', 10, 2], ['ladatorony'], ['omlo', 9, 1.5, 1]],
+  // IV. Éjfél
+  ['Mély éj', ['fenyhid', 8, 1.5, 1], ['valto', 4], ['omlo', 8, 2], ['toronylap', 4], ['oszlopok', 8, 1.5, 3], ['fuggo', 2, 3]],
+  ['Csillagvizsgáló', ['lift', 11, 2], ['fenyhid', 10, 1, 1], ['emelet', 2], ['omlo', 9, 1.5, 1], ['toronykapu', 2, 3], ['oszlopok', 9, 1.5, 3]],
+  ['Nehéz csend', ['godor', 3], ['oszlopok', 7, 1, 3], ['ladatorony'], ['fenyhid', 12, 0, 0, 2], ['liftkezelo', 11], ['omlo', 9, 2]],
+  ['Holdtalan', ['omlo', 10, 1.5, 1], ['fenyhid', 10, 1.5], ['toronykapu', 2, 4], ['oszlopok', 9, 1, 3], ['perem', 2], ['valto', 4]],
+  ['Vihar előtt', ['oszlopok', 10, 1.5, 3], ['fuggo', 2, 4], ['omlo', 10, 2], ['godor', 3], ['fenyhid', 11, 1.5, 1], ['emelet', 2]],
+  ['Az utolsó torony', ['fenyhid', 12, 1.5, 1], ['toronykapu', 2, 4], ['oszlopok', 10, 1, 3], ['lift', 12, 2], ['omlo', 12, 2, 1], ['fenyhid', 12, 0, 0, 2]],
+].map(([name, ...sections]) => ({ name, sections }));
+
+export const WORLDS = ['Alkony', 'Erdő', 'Parázs', 'Éjfél'];
+
+// Összefűzi a fejezeteket egyetlen, abszolút koordinátás pályává.
+export function buildLevel(level, size) {
+  const n = Math.max(2, size);
+  const L = {
+    name: level.name, w: 0, sections: [], solids: [], water: [], embers: [], plates: [],
+    gates: [], blocks: [], lights: [], crumbles: [], lifts: [],
+  };
+  level.sections.forEach(([type, ...args], i) => {
+    const def = SECTIONS[type], s = def.make(n, ...args), x = L.w, last = i === level.sections.length - 1;
+    const id = (v) => `${i}:${v}`;
+    for (const key of ['solids', 'water', 'lights', 'crumbles']) {
+      for (const [sx, ...rest] of s[key] || []) L[key].push([x + sx, ...rest]);
+    }
+    for (const [ex, ey] of s.embers || []) L.embers.push({ x: x + ex, y: ey, sec: i });
+    for (const p of s.plates || []) L.plates.push({ ...p, x: x + p.x, id: id(p.id) });
+    for (const key of ['gates', 'lifts']) {
+      for (const o of s[key] || []) L[key].push({ ...o, x: x + o.x, ...(o.on && { on: o.on.map(id) }) });
+    }
+    for (const b of s.blocks || []) L.blocks.push({ ...b, x: x + b.x });
+    // mécses és fejezetkapu
+    L.solids.push(floor(x + s.w, 7));
+    L.sections.push({ type, hint: def.hint, x, beacon: x + s.w + 1 });
+    if (!last) {
+      L.solids.push(wall(x + s.w + 6, 14));
+      L.gates.push({ sec: i, x: x + s.w + 6, y: 14, w: 1, h: 5 });
+    }
+    L.w = x + s.w + 7;
+  });
+  return L;
+}

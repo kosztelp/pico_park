@@ -1,21 +1,22 @@
 # Pislák
 
 Online kooperatív puzzle-platformer 2–6 játékosnak, böngészőben. Kis lámpások visznek
-parazsat a kialudt világítótoronyhoz. Minden pályához legalább két játékos kell.
+parazsat a kialudt világítótoronyhoz. 24 pálya van négy világban, mindegyik
+6 fejezetből áll. A fejezetek végén mécses az ellenőrzőpont. A tornyok magassága a létszámhoz igazodik.
 
 ## Indítás
 
 ```sh
 npm install
 npm start        # http://localhost:3000, a PORT változóval átállítható
-npm test         # robotok végigjátsszák az összes pályát 2, 3 és 6 fővel
+npm test         # robotok végigjátsszák az összes pályát 2–6 fővel
 ```
 
 Egyedül is kipróbálható: a lobbiban hozzáadható egy második játékos ugyanarra a billentyűzetre.
 
 ## Irányítás
 
-| | Mozgás, ugrás | Felvillanás | Vissza a rajthoz |
+| | Mozgás, ugrás | Felvillanás | Vissza a mécseshez |
 |---|---|---|---|
 | 1. játékos | A D W / szóköz (egyedül a nyilak is) | E | R |
 | 2. játékos ugyanazon a gépen | nyilak | . | - |
@@ -24,7 +25,7 @@ Mobilon érintőgombok jelennek meg.
 
 ## Felépítés
 
-- `shared/levels.js` – pályák; a formátum a fájl elején van leírva
+- `shared/levels.js` – fejezettípusok (`SECTIONS`) és a belőlük összerakott pályák (`LEVELS`)
 - `shared/sim.js` – fizika és szabályok, 60 lépés/mp
 - `server.js` – HTTP és WebSocket, szobák; a szerver számol mindent, 30 pillanatkép/mp
 - `public/` – kliens (canvas, külső könyvtár nélkül)

@@ -1,47 +1,63 @@
 // Determinisztikus játékszimuláció, hálózat és DOM nélkül. 60 lépés/mp.
-import { LEVELS } from './levels.js';
+import { LEVELS, buildLevel } from './levels.js';
 
 export const T = 32;
 export const TICK_MS = 1000 / 60;
 export const PW = 26;
 export const PH = 30;
-export const LIGHT_R = 140;
+export const LIGHT_R = 160;
 export const LEFT = 1, RIGHT = 2, JUMP = 4;
 
-const GRAV = 0.55, JUMP_V = 10.2, WALK = 3.4, ACC = 0.55, MAX_FALL = 12;
-const PUSH_V = 1.6, LIFT_V = 1.6, EPS = 0.01;
+const GRAV = 0.55, JUMP_V = 9.6, WALK = 3.4, ACC = 0.55, MAX_FALL = 12;
+const PUSH_V = 1.6, LIFT_V = 2, CRUMBLE = 40, REGROW = 130, CELL = 8 * T, EPS = 0.01;
 
 const hit = (a, b) =>
   a.x < b.x + b.w - EPS && a.x + a.w > b.x + EPS && a.y < b.y + b.h - EPS && a.y + a.h > b.y + EPS;
 const rect = ([x, y, w, h], kind) => ({ kind, x: x * T, y: y * T, w: w * T, h: h * T });
 
 export class World {
-  constructor(levelIndex, playerIds) {
-    const L = LEVELS[levelIndex];
+  // level: sorszám vagy {name, sections}; size: ekkora csapatra méretezi; section: innen indul
+  constructor(level, playerIds, { size = playerIds.length, section = 0 } = {}) {
+    const L = buildLevel(typeof level === 'number' ? LEVELS[level] : level, size);
     this.L = L;
+    this.size = size;
+    this.section = section;
     this.width = L.w * T;
     this.height = 22 * T;
     this.solids = L.solids.map((s) => rect(s, 'solid'));
     this.solids.push(
       { kind: 'solid', x: -T, y: -2000, w: T, h: 4000 },
       { kind: 'solid', x: this.width, y: -2000, w: T, h: 4000 });
-    this.water = (L.water || []).map((s) => rect(s, 'water'));
-    this.gates = (L.gates || []).map((g) => ({ ...rect([g.x, g.y, g.w, g.h], 'gate'), on: g.on, open: false }));
-    this.plates = (L.plates || []).map((p) => ({ ...p, x: p.x * T, y: p.y * T, w: p.w * T, count: 0, active: false }));
-    this.blocks = (L.blocks || []).map((b) => ({
+    // Hosszú pályán csak a közeli talajjal ütköztetünk.
+    this.cells = Array.from({ length: Math.ceil(this.width / CELL) + 1 }, (_, i) =>
+      this.solids.filter((o) => o.x < (i + 1.5) * CELL && o.x + o.w > (i - 0.5) * CELL));
+    this.water = L.water.map((s) => rect(s, 'water'));
+    this.gates = L.gates.map((g) => ({ ...rect([g.x, g.y, g.w, g.h], 'gate'), on: g.on, sec: g.sec, open: g.sec < section }));
+    this.plates = L.plates.map((p) => ({ ...p, x: p.x * T, y: p.y * T, w: p.w * T, count: 0, active: false }));
+    this.blocks = L.blocks.map((b) => ({
       ...rect([b.x, b.y, b.w, b.h], 'block'), need: b.need, vy: 0, count: 0, sx: b.x * T, sy: b.y * T,
     }));
-    this.lights = (L.lights || []).map(([x, y, w]) => ({ ...rect([x, y, w, 0.3], 'light'), lit: false }));
-    this.lifts = (L.lifts || []).map((l) => ({
-      ...rect([l.x, l.y, l.w, 1], 'lift'), need: l.need, from: l.y * T, to: l.to * T, load: 0,
+    this.lights = L.lights.map(([x, y, w]) => ({ ...rect([x, y, w, 0.3], 'light'), lit: false }));
+    this.crumbles = L.crumbles.map(([x, y, w]) => ({ ...rect([x, y, w, 0.5], 'crumble'), timer: 0, lit: true }));
+    this.thin = [...this.lights, ...this.crumbles]; // csak felülről tartanak meg
+    this.lifts = L.lifts.map((l) => ({
+      ...rect([l.x, l.y, l.w, 1], 'lift'), need: l.need, on: l.on, from: l.y * T, to: l.to * T, load: 0,
     }));
-    this.embers = L.embers.map(([x, y]) => ({ x: x * T, y: y * T, hx: x * T, hy: y * T, by: null, done: false }));
-    const [bx, by] = L.beacon;
-    this.beacon = { x: bx * T, y: (by - 3) * T, w: 4 * T, h: 3 * T, lit: false, inside: 0 };
+    this.embers = L.embers.map(({ x, y, sec }) => ({
+      x: x * T, y: y * T, hx: x * T, hy: y * T, sec, by: null, done: sec < section,
+    }));
+    this.enter(section);
     this.won = false;
     this.events = []; // hangokhoz: 'jump' | 'ember' | 'lit' | 'splash' | 'win'
     this.players = [];
     playerIds.forEach((id) => this.addPlayer(id));
+  }
+
+  // Belépés egy fejezetbe: innentől itt éled újra mindenki.
+  enter(i) {
+    this.section = i;
+    this.beacon = { x: this.L.sections[i].beacon * T, y: 16 * T, w: 4 * T, h: 3 * T, inside: 0 };
+    this.beacon.lit = this.embers.every((e) => e.sec !== i || e.done);
   }
 
   need(v) { return v === 'all' ? this.players.length : Math.min(v, this.players.length); }
@@ -61,8 +77,8 @@ export class World {
   }
 
   spawn(p, slot) {
-    const [sx, sy] = this.L.spawn;
-    Object.assign(p, { x: sx * T + (slot % 6) * 30, y: sy * T - PH, vx: 0, vy: 0, support: null, coyote: 0, buffer: 0 });
+    const sx = this.L.sections[this.section].x + 1;
+    Object.assign(p, { x: sx * T + (slot % 6) * 30, y: 19 * T - PH, vx: 0, vy: 0, support: null, coyote: 0, buffer: 0 });
   }
 
   respawn(id) {
@@ -95,7 +111,7 @@ export class World {
 
   // Azok a testek, amelyekbe `b` beleütközhet.
   *obstacles(b) {
-    yield* this.solids;
+    yield* this.cells[Math.max(0, Math.min(this.cells.length - 1, Math.floor((b.x + b.w / 2) / CELL)))];
     for (const g of this.gates) if (!g.open) yield g;
     for (const o of this.blocks) if (o !== b) yield o;
     yield* this.lifts;
@@ -132,7 +148,7 @@ export class World {
       support = this.lifts.find((l) => l.y === support.y && b.x < l.x + l.w && b.x + b.w > l.x) || support;
     }
     if (dy > 0 && b.kind === 'player') {
-      for (const l of this.lights) { // csak felülről tart
+      for (const l of this.thin) {
         if (l.lit && b.x < l.x + l.w && b.x + b.w > l.x && b.y + b.h <= l.y + EPS && to + b.h > l.y) {
           to = l.y - b.h; support = l;
         }
@@ -148,11 +164,14 @@ export class World {
     if (this.won || !this.players.length) return;
     this.stepPlates();
     this.stepLights();
+    this.stepCrumbles();
     this.stepLifts();
     this.stepBlocks();
     this.stepPlayers();
     this.stepGoal();
   }
+
+  active(ids) { return this.plates.some((p) => p.active && ids.includes(p.id)); }
 
   stepPlates() {
     for (const pl of this.plates) {
@@ -163,7 +182,7 @@ export class World {
       pl.active = (pl.latch && pl.active) || heavy || pl.count >= this.need(pl.need);
     }
     for (const g of this.gates) {
-      const want = this.plates.some((p) => p.active && g.on.includes(p.id));
+      const want = g.on ? this.active(g.on) : g.sec < this.section;
       // Nem csukódik rá senkire.
       g.open = want || (g.open && [...this.players, ...this.blocks].some((b) => hit(b, g)));
     }
@@ -177,11 +196,21 @@ export class World {
     }
   }
 
+  stepCrumbles() {
+    for (const c of this.crumbles) {
+      if (c.timer || this.players.some((p) => p.support === c)) c.timer++;
+      c.lit = c.timer < CRUMBLE;
+      if (c.timer >= REGROW) { c.timer = 0; c.lit = true; }
+    }
+  }
+
   stepLifts() {
     for (const l of this.lifts) {
       const riders = this.players.filter((p) => this.restsOn(p, l));
       l.load = riders.length;
-      const target = l.load >= this.need(l.need) ? l.to : l.from;
+      // Elindulás után addig nem süllyed vissza, amíg van rajta valaki.
+      const go = l.on ? this.active(l.on) : l.load >= this.need(l.need) || (l.y < l.from && l.load > 0);
+      const target = go ? l.to : l.from;
       const dy = Math.max(-LIFT_V, Math.min(LIFT_V, target - l.y));
       if (!dy) continue;
       l.y += dy;
@@ -269,7 +298,7 @@ export class World {
       if (carrier) {
         e.x = carrier.x + PW / 2;
         e.y = carrier.y - 12;
-        if (hit(carrier, this.beacon)) {
+        if (e.sec === this.section && hit(carrier, this.beacon)) {
           e.done = true;
           e.by = null;
           this.events.push('ember');
@@ -286,9 +315,14 @@ export class World {
       }
     }
     const b = this.beacon;
-    if (!b.lit && this.embers.every((e) => e.done)) { b.lit = true; this.events.push('lit'); }
+    if (!b.lit && this.embers.every((e) => e.sec !== this.section || e.done)) { b.lit = true; this.events.push('lit'); }
     b.inside = this.players.filter((p) => hit(p, b)).length;
-    if (b.lit && b.inside === this.players.length) { this.won = true; this.events.push('win'); }
+    if (b.lit && b.inside === this.players.length) {
+      if (this.section + 1 < this.L.sections.length) {
+        this.enter(this.section + 1);
+        this.events.push('section');
+      } else { this.won = true; this.events.push('win'); }
+    }
   }
 
   snapshot() {
@@ -296,10 +330,14 @@ export class World {
     return {
       p: this.players.map((p) => [p.id, r(p.x), r(p.y), p.face, p.support ? 1 : 0, Math.abs(p.vx) > 0.4 ? 1 : 0]),
       b: this.blocks.map((b) => [r(b.x), r(b.y), b.count, this.need(b.need)]),
-      l: this.lifts.map((l) => [r(l.y), l.load, this.need(l.need)]),
-      g: this.gates.map((g) => (g.open ? 1 : 0)),
-      pl: this.plates.map((p) => (p.active ? 1 : 0)),
-      lt: this.lights.map((l) => (l.lit ? 1 : 0)),
+      l: this.lifts.map((l) => [r(l.y), l.load, l.on ? 0 : this.need(l.need)]),
+      g: this.gates.map((g) => (g.open ? 1 : 0)).join(''),
+      pl: this.plates.map((p) => (p.active ? 1 : 0)).join(''),
+      lt: this.lights.map((l) => (l.lit ? 1 : 0)).join(''),
+      // 0 = ép, 1 = remeg, 2 = leomlott
+      cr: this.crumbles.map((c) => (c.lit ? (c.timer ? 1 : 0) : 2)).join(''),
+      c: this.section,
+      z: this.size,
       e: this.embers.map((e) => [r(e.x), r(e.y), e.done ? 1 : 0, e.by ?? 0]),
       bc: [this.beacon.lit ? 1 : 0, this.beacon.inside],
       w: this.won ? 1 : 0,

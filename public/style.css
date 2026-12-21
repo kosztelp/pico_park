@@ -34,6 +34,7 @@ button.quiet{background:none;border-color:transparent;color:var(--dim);align-sel
 #hud{position:fixed;inset:0 0 auto;padding:14px 18px;display:flex;justify-content:space-between;gap:20px;pointer-events:none}
 #hudText{display:flex;flex-direction:column;max-width:560px;text-shadow:0 1px 4px #0b1722}
 #hudText strong{font-size:26px;font-weight:800;line-height:1.1}
+#lvChapter{color:var(--ember)}
 #hudBtns{display:flex;gap:8px;align-items:flex-start;pointer-events:auto}
 #hudBtns button{min-height:38px;padding:2px 12px;font-size:15px;background:#14283ac0;white-space:nowrap}
 #toast{position:fixed;left:50%;bottom:9vh;transform:translateX(-50%);background:var(--text);color:#1d2f3d;padding:10px 20px;border-radius:10px;max-width:90vw;text-align:center}

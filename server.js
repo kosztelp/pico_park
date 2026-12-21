@@ -82,7 +82,7 @@ class Room {
     ws.room = this;
     ws.ids.push(m.id);
     this.host ??= ws;
-    this.world?.addPlayer(m.id);
+    this.world?.addPlayer(m.id); // a pálya méretezése a következő újrakezdésig marad
     this.sync();
     return true;
   }
@@ -94,7 +94,9 @@ class Room {
     ws.ids = [];
     if (!this.members.length) { rooms.delete(this.code); return; }
     if (this.host === ws) this.host = this.members[0].ws;
-    this.sync();
+    // Kevesebben maradtak: a fejezetet az új létszámhoz méretezzük, különben megoldhatatlan lehetne.
+    if (this.world && !this.world.won) this.start(this.level, this.world.section);
+    else this.sync();
   }
 
   sync() {
@@ -108,10 +110,10 @@ class Room {
     }
   }
 
-  start(level) {
+  start(level, section = 0) {
     this.level = level;
     this.winTicks = 0;
-    this.world = new World(level, this.members.map((m) => m.id));
+    this.world = new World(level, this.members.map((m) => m.id), { section });
     this.sync();
   }
 
@@ -177,7 +179,11 @@ const handlers = {
     if (room.members.length < MIN_PLAYERS) return fail(ws, 'Legalább ketten kelletek hozzá.');
     if (Number.isInteger(m.level) && LEVELS[m.level]) room.start(m.level);
   },
-  restart(ws) { if (ws.room?.host === ws && ws.room.world) ws.room.start(ws.room.level); },
+  // A jelenlegi fejezetet kezdi újra, nem az egész pályát.
+  restart(ws) {
+    const room = ws.room;
+    if (room?.host === ws && room.world && !room.world.won) room.start(room.level, room.world.section);
+  },
   lobby(ws) { if (ws.room?.host === ws && ws.room.world) ws.room.stop(); },
   leave(ws) { ws.room?.leave(ws); },
 };

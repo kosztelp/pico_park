@@ -1,4 +1,4 @@
-import { LEVELS } from '/shared/levels.js';
+import { LEVELS, WORLDS, buildLevel } from '/shared/levels.js';
 import { T, TICK_MS, PW, PH, LEFT, RIGHT, JUMP } from '/shared/sim.js';
 
 const $ = (id) => document.getElementById(id);
@@ -6,7 +6,7 @@ const COLORS = ['#ffc25c', '#ff8f78', '#8fe0b0', '#8ec9ff', '#e3a6f2', '#f4f0dc'
 const DELAY = 50; // ms interpolációs puffer
 const canvas = $('c'), g = canvas.getContext('2d');
 
-let ws, room = null, buf = [], offset = null, levelIdx = -1, camX = 0, winAt = 0;
+let ws, room = null, buf = [], offset = null, levelIdx = -1, level = null, size = 0, chapter = -1, camX = 0, winAt = 0;
 const flares = new Map();
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* privát mód */ } } };
 
@@ -30,7 +30,8 @@ function receive(m) {
   if (m.t === 's') {
     const now = performance.now(), o = now - m.k * TICK_MS;
     offset = offset === null || Math.abs(o - offset) > 1000 ? o : Math.min(offset + 0.1, o);
-    if (m.n !== levelIdx) setLevel(m.n);
+    if (m.n !== levelIdx || m.z !== size) setLevel(m.n, m.z);
+    if (m.c !== chapter) setChapter(m.c);
     winAt = m.w ? winAt || now : 0;
     m.ev.forEach(sound);
     buf.push(m);
@@ -49,13 +50,22 @@ function receive(m) {
   else if (m.t === 'error') toast(m.text);
 }
 
-function setLevel(n) {
+function setLevel(n, z) {
   levelIdx = n;
+  size = z;
+  level = buildLevel(LEVELS[n], z);
+  chapter = -1;
+  store.set('pislak-szint', n);
   buf = [];
   winAt = 0;
   camX = 0;
   $('lvName').textContent = `${n + 1}. ${LEVELS[n].name}`;
-  $('lvHint').textContent = LEVELS[n].hint;
+}
+
+function setChapter(c) {
+  chapter = c;
+  $('lvChapter').textContent = `Fejezet: ${c + 1}/${level.sections.length}`;
+  $('lvHint').textContent = level.sections[c].hint;
 }
 
 // ---------- felület ----------
@@ -94,7 +104,13 @@ function showUI() {
   $('restart').hidden = $('toLobby').hidden = !room.host;
 }
 
-LEVELS.forEach((l, i) => $('level').add(new Option(`${i + 1}. ${l.name}`, i)));
+WORLDS.forEach((name, k) => {
+  const group = document.createElement('optgroup');
+  group.label = name;
+  LEVELS.slice(k * 6, k * 6 + 6).forEach((l, i) => group.append(new Option(`${k * 6 + i + 1}. ${l.name}`, k * 6 + i)));
+  $('level').append(group);
+});
+$('level').value = LEVELS[store.get('pislak-szint')] ? store.get('pislak-szint') : 0; // ott folytatod, ahol abbahagytad
 $('name').value = store.get('pislak-nev') || '';
 $('code').value = new URLSearchParams(location.search).get('szoba')?.slice(0, 4).toUpperCase() || '';
 const myName = () => { store.set('pislak-nev', $('name').value); return $('name').value; };
@@ -108,7 +124,7 @@ $('homeForm').onsubmit = (e) => {
 };
 $('second').onclick = () => send({ t: 'second', name: `${($('name').value || 'Névtelen').slice(0, 10)} 2` });
 $('start').onclick = () => { send({ t: 'start', level: +$('level').value }); $('start').blur(); };
-$('restart').onclick = (e) => { send({ t: 'restart' }); levelIdx = -1; e.target.blur(); };
+$('restart').onclick = (e) => { send({ t: 'restart' }); e.target.blur(); };
 $('toLobby').onclick = () => send({ t: 'lobby' });
 $('leave').onclick = () => { send({ t: 'leave' }); room = null; history.replaceState(null, '', '/'); showUI(); };
 $('copy').onclick = async () => {
@@ -183,6 +199,7 @@ function sound(name) {
   if (name === 'splash') note(300, 0, 0.35, 'sine', 0.14, 60);
   if (name === 'flare') note(880, 0, 0.25, 'sine', 0.08, 1100);
   if (name === 'ember') { note(520, 0, 0.18); note(780, 0.09, 0.3); }
+  if (name === 'section') [440, 554, 659].forEach((f, i) => note(f, i * 0.1, 0.3));
   if (name === 'lit') [392, 494, 587].forEach((f) => note(f, 0, 0.9, 'sine', 0.09));
   if (name === 'win') [392, 440, 587, 740, 880].forEach((f, i) => note(f, i * 0.13, 0.5));
 }
@@ -231,11 +248,20 @@ function text(s, x, y, size, color = '#f3ead8') {
   g.fillText(s, x, y);
 }
 
+// Világonként más ég és dombok: Alkony, Erdő, Parázs, Éjfél.
+const PALETTES = [
+  { sky: ['#1b3a52', '#4b6478', '#94808a'], hills: ['#3f6074', '#2f5063', '#234252'], moss: '#5d9a86' },
+  { sky: ['#143f46', '#3d7468', '#a3b183'], hills: ['#39705f', '#28594e', '#1e463f'], moss: '#86b45f' },
+  { sky: ['#38253f', '#84455a', '#d98a5f'], hills: ['#74405a', '#59324c', '#40273f'], moss: '#c9785a' },
+  { sky: ['#0c1430', '#25305e', '#565a93'], hills: ['#2b3766', '#202a52', '#171f3f'], moss: '#7f8fd0' },
+];
+
 function backdrop(vw, vh, now, lit) {
+  const pal = PALETTES[Math.max(0, Math.floor(levelIdx / 6))];
   const sky = g.createLinearGradient(0, 0, 0, vh);
-  sky.addColorStop(0, '#1b3a52');
-  sky.addColorStop(0.6, lit ? '#8a6d78' : '#4b6478');
-  sky.addColorStop(1, lit ? '#e8a27c' : '#94808a');
+  sky.addColorStop(0, pal.sky[0]);
+  sky.addColorStop(0.6, lit ? '#8a6d78' : pal.sky[1]);
+  sky.addColorStop(1, lit ? '#e8a27c' : pal.sky[2]);
   g.fillStyle = sky;
   g.fillRect(0, 0, vw, vh);
   g.fillStyle = '#f3ead8';
@@ -244,7 +270,7 @@ function backdrop(vw, vh, now, lit) {
     g.fillRect((i * 397.3) % vw, (i * 131.7) % (vh * 0.5), 2, 2);
   }
   g.globalAlpha = 1;
-  [['#3f6074', 0.62, 70, 0.0052, 0.15], ['#2f5063', 0.73, 52, 0.0083, 0.3], ['#234252', 0.84, 34, 0.0131, 0.5]].forEach(([c, y, amp, f, par], k) => {
+  [[pal.hills[0], 0.62, 70, 0.0052, 0.15], [pal.hills[1], 0.73, 52, 0.0083, 0.3], [pal.hills[2], 0.84, 34, 0.0131, 0.5]].forEach(([c, y, amp, f, par], k) => {
     g.fillStyle = c;
     g.beginPath();
     g.moveTo(0, vh);
@@ -257,8 +283,8 @@ function backdrop(vw, vh, now, lit) {
   });
 }
 
-function drawBeacon(L, s, now) {
-  const [bx, by] = L.beacon, x = bx * T, y = by * T, lit = s.bc[0], w = 4 * T;
+function drawBeacon(x, y, embers, lit, now) {
+  const w = 4 * T;
   if (lit) {
     glow(x + w / 2, y - 176, 260 + Math.sin(now / 200) * 8, '#ffc25c', 0.6);
     g.fillStyle = '#ffc25c22';
@@ -275,11 +301,24 @@ function drawBeacon(L, s, now) {
   rr(x + 42, y - 196, w - 84, 38, 4, lit ? '#ffe3a1' : '#36566a');
   g.fillStyle = '#1c3444';
   g.beginPath(); g.moveTo(x + 34, y - 194); g.lineTo(x + w / 2, y - 222); g.lineTo(x + w - 34, y - 194); g.fill();
-  s.e.forEach((e, i) => { // ennyi parázs kell
+  embers.forEach((e, i) => { // ennyi parázs kell
     g.fillStyle = e[2] ? '#ffc25c' : '#14283a';
-    g.beginPath(); g.arc(x + w / 2 + (i - (s.e.length - 1) / 2) * 18, y - 128, 6, 0, 7); g.fill();
+    g.beginPath(); g.arc(x + w / 2 + (i - (embers.length - 1) / 2) * 18, y - 128, 6, 0, 7); g.fill();
   });
-  if (lit && !s.w) text(`${s.bc[1]}/${s.p.length}`, x + w / 2, y - 234, 22, '#ffe3a1');
+}
+
+// Mécses a fejezetek végén.
+function drawBrazier(x, y, embers, lit, now) {
+  const c = x + 2 * T;
+  g.fillStyle = '#1c3444';
+  g.beginPath(); g.moveTo(c - 26, y - 46); g.lineTo(c + 26, y - 46); g.lineTo(c + 14, y - 26); g.lineTo(c - 14, y - 26); g.fill();
+  g.fillRect(c - 4, y - 28, 8, 28);
+  g.fillRect(c - 16, y - 5, 32, 5);
+  if (lit) { drawEmber(c, y - 58, now); glow(c, y - 58, 150, '#ffc25c', 0.35); }
+  embers.forEach((e, i) => {
+    g.fillStyle = e[2] ? '#ffc25c' : '#f3ead850';
+    g.beginPath(); g.arc(c + (i - (embers.length - 1) / 2) * 14, y - 38, 4.5, 0, 7); g.fill();
+  });
 }
 
 function drawPlayer(p, member, now, mine) {
@@ -308,7 +347,7 @@ function drawEmber(x, y, now) {
 }
 
 function drawWorld(s, now, vw, vh) {
-  const L = LEVELS[levelIdx], worldW = L.w * T;
+  const L = level, worldW = L.w * T;
   const mine = s.p.filter((p) => room.mine.includes(p[0]));
   if (mine.length) {
     const want = mine.reduce((a, p) => a + p[1], 0) / mine.length + PW / 2 - vw / 2;
@@ -324,30 +363,49 @@ function drawWorld(s, now, vw, vh) {
   g.fillStyle = '#17303d';
   g.fillRect(-1000, 0, 1000, vh);
   g.fillRect(worldW, 0, 1000, vh);
-  drawBeacon(L, s, now);
+  const seen = (x, w) => (x + w) * T > camX - 80 && x * T < camX + vw + 80;
+  L.sections.forEach((sec, i) => {
+    if (!seen(sec.beacon - 3, 10)) return;
+    const embers = s.e.filter((_, j) => L.embers[j].sec === i), last = i === L.sections.length - 1;
+    const lit = i < s.c || (i === s.c && s.bc[0]), x = sec.beacon * T, y = 19 * T;
+    if (i === s.c && lit && !s.w) { g.fillStyle = '#ffc25c26'; g.fillRect(x, y - 96, 4 * T, 96); }
+    (last ? drawBeacon : drawBrazier)(x, y, embers, lit, now);
+    if (i === s.c && lit && !s.w) text(`${s.bc[1]}/${s.p.length}`, x + 2 * T, y - (last ? 234 : 92), 22, '#ffe3a1');
+  });
 
-  (L.lights || []).forEach(([x, y, w], i) => {
-    if (s.lt[i]) { rr(x * T, y * T, w * T, 9, 3, '#ffe3a1'); glow(x * T + w * T / 2, y * T + 4, 60, '#ffc25c', 0.3); } else {
+  L.lights.forEach(([x, y, w], i) => {
+    if (!seen(x, w)) return;
+    if (s.lt[i] === '1') { rr(x * T, y * T, w * T, 9, 3, '#ffe3a1'); glow(x * T + w * T / 2, y * T + 4, 60, '#ffc25c', 0.3); } else {
       g.strokeStyle = '#ffe3a180'; g.lineWidth = 2; g.setLineDash([5, 6]);
       g.strokeRect(x * T + 2, y * T + 1, w * T - 4, 7); g.setLineDash([]);
     }
   });
-  (L.plates || []).forEach((p, i) => {
-    const h = s.pl[i] ? 3 : 8;
-    rr(p.x * T + 3, p.y * T - h, p.w * T - 6, h + 2, 3, s.pl[i] ? '#ffc25c' : '#d0705c');
+  L.crumbles.forEach(([x, y, w], i) => {
+    if (!seen(x, w) || s.cr[i] === '2') return;
+    const shake = s.cr[i] === '1' ? Math.sin(now / 18) * 2 : 0;
+    rr(x * T + 1 + shake, y * T, w * T - 2, T / 2, 4, '#b98a6a');
+    g.strokeStyle = '#6b4a3c'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(x * T + 16 + shake, y * T); g.lineTo(x * T + 24 + shake, y * T + 9); g.lineTo(x * T + 38 + shake, y * T + 5); g.lineTo(x * T + 46 + shake, y * T + 16); g.stroke();
   });
-  (L.gates || []).forEach((d, i) => {
-    const h = s.g[i] ? 10 : d.h * T;
-    const y = s.g[i] && d.y + d.h < 22 && d.h <= 3 ? (d.y + d.h) * T - h : d.y * T; // az alacsony kapu lesüllyed
-    rr(d.x * T, y, d.w * T, h, 3, '#d0705c');
-    g.fillStyle = '#9c4a42';
+  L.plates.forEach((p, i) => {
+    if (!seen(p.x, p.w)) return;
+    const on = s.pl[i] === '1', h = on ? 3 : 8;
+    rr(p.x * T + 1, p.y * T - h, p.w * T - 2, h + 2, 3, on ? '#ffc25c' : '#d0705c');
+    if (p.need > 1 && !on) text(`${p.need} fő`, (p.x + p.w / 2) * T, p.y * T + 26, 17);
+  });
+  L.gates.forEach((d, i) => {
+    if (!seen(d.x, d.w)) return;
+    const open = s.g[i] === '1', h = open ? 10 : d.h * T;
+    const y = open && d.low ? (d.y + d.h) * T - h : d.y * T; // az alacsony kapu lesüllyed
+    rr(d.x * T, y, d.w * T, h, 3, d.on ? '#d0705c' : '#c99a4a');
+    g.fillStyle = d.on ? '#9c4a42' : '#8d6730';
     for (let k = 12; k < h - 6; k += 20) g.fillRect(d.x * T + 5, y + k, d.w * T - 10, 5);
   });
-  (L.lifts || []).forEach((l, i) => {
+  L.lifts.forEach((l, i) => {
     const [y, load, need] = s.l[i];
     rr(l.x * T + 1, y, l.w * T - 2, T, 5, '#5f8f95');
     g.fillStyle = '#8fc0bd'; g.fillRect(l.x * T + 5, y, l.w * T - 10, 4);
-    text(`${load}/${need}`, (l.x + l.w / 2) * T, y + 24, 19, load >= need ? '#ffe3a1' : '#f3ead8');
+    if (need) text(`${load}/${need}`, (l.x + l.w / 2) * T, y + 24, 19, load >= need ? '#ffe3a1' : '#f3ead8');
   });
   s.b.forEach(([x, y, n, need], i) => {
     const w = L.blocks[i].w * T, h = L.blocks[i].h * T;
@@ -355,14 +413,17 @@ function drawWorld(s, now, vw, vh) {
     g.strokeStyle = '#6f4631'; g.lineWidth = 4; g.strokeRect(x + 7, y + 7, w - 14, h - 14);
     text(`${n}/${need}`, x + w / 2, y + h / 2 + 8, 22, n >= need ? '#ffe3a1' : '#f3ead8');
   });
+  const moss = PALETTES[Math.floor(levelIdx / 6)].moss;
   for (const [x, y, w, h] of L.solids) {
+    if (!seen(x, w)) continue;
     const bottom = y + h >= 22 ? Math.max(h * T, vh - y * T) : h * T;
     g.fillStyle = '#17303d'; g.fillRect(x * T, y * T, w * T, bottom);
-    if (y > 0) { g.fillStyle = '#5d9a86'; g.fillRect(x * T, y * T, w * T, 6); }
+    if (y > 0) { g.fillStyle = moss; g.fillRect(x * T, y * T, w * T, 6); }
   }
   for (const p of s.p) drawPlayer(p, room.members.find((m) => m.id === p[0]), now, room.mine.includes(p[0]));
   for (const e of s.e) if (!e[2]) drawEmber(e[0], e[1] + (e[3] ? 0 : Math.sin(now / 350) * 3), now);
-  for (const [x, y, w, h] of L.water || []) {
+  for (const [x, y, w, h] of L.water) {
+    if (!seen(x, w)) continue;
     g.fillStyle = '#5fa9b8b8';
     g.beginPath(); g.moveTo(x * T, vh);
     for (let k = 0; k <= w * T; k += 8) g.lineTo(x * T + k, y * T + Math.sin(k / 22 + now / 420) * 3);
@@ -374,14 +435,13 @@ function drawWorld(s, now, vw, vh) {
 }
 
 // A főképernyő háttere: alvó torony és néhány lámpás.
-const DEMO = { bc: [0, 0], e: [[0, 0, 0], [0, 0, 0]], p: [], w: 0 };
 function drawTitle(now, vw, vh) {
   camX = 0;
   backdrop(vw, vh, now, 0);
   const gy = vh - 96, x0 = Math.max(vw * 0.66, 420);
   g.fillStyle = '#17303d'; g.fillRect(0, gy, vw, 96);
   g.fillStyle = '#5d9a86'; g.fillRect(0, gy, vw, 6);
-  drawBeacon({ beacon: [(x0 + 170) / T, gy / T] }, DEMO, now);
+  drawBeacon(x0 + 170, gy, [[], []], 0, now);
   const n = room ? room.members.length : 4;
   for (let i = 0; i < n; i++) {
     const m = room?.members[i];
