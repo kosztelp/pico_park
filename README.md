@@ -1,7 +1,7 @@
 # Pislák
 
 Online kooperatív puzzle-platformer 2–6 játékosnak, böngészőben. Kis lámpások visznek
-parazsat a kialudt világítótoronyhoz. 24 pálya van négy világban, mindegyik
+parazsat a kialudt világítótoronyhoz. 30 pálya van öt világban, mindegyik
 6 fejezetből áll. A fejezetek végén mécses az ellenőrzőpont. A tornyok magassága a létszámhoz igazodik.
 
 ## Indítás
@@ -26,12 +26,16 @@ Mobilon érintőgombok jelennek meg.
 
 ## Felépítés
 
-- `shared/levels.js` – fejezettípusok (`SECTIONS`) és a belőlük összerakott pályák (`LEVELS`)
-- `shared/sim.js` – fizika és szabályok, 60 lépés/mp
-- `server.js` – HTTP és WebSocket, szobák; a szerver számol mindent, 30 pillanatkép/mp
+- `public/shared/levels.js` – fejezettípusok (`SECTIONS`) és a belőlük összerakott pályák (`LEVELS`)
+- `public/shared/sim.js` – fizika és szabályok, 60 lépés/mp
+- `room.js` – szobák, üzenetek; a szerver számol mindent, 30 pillanatkép/mp
+- `server.js` – helyi Node-szerver, `worker.js` + `wrangler.jsonc` – ugyanez Cloudflare-en
 - `public/` – kliens (canvas, külső könyvtár nélkül)
 
-Az interneten való játékhoz olyan Node-tárhely kell, amely támogatja a WebSocketet. A szobák
-a memóriában élnek, ezért egyetlen példányban fusson, és újraindításkor a szobák elvesznek.
+## Kitétel az internetre (Cloudflare)
+
+A Cloudflare irányítópultján: Workers → új alkalmazás → GitHub-repó importálása, build parancs üresen,
+deploy parancs `npx wrangler deploy`. Parancssorból (Node 22.19+): `npm run deploy`, első alkalommal
+böngészős bejelentkezéssel. Minden szoba egy külön Durable Object; új verzió kitételekor a futó szobák megszakadnak.
 
 A Baloo 2 betűtípus licence: `public/fonts/OFL.txt` (SIL OFL 1.1).

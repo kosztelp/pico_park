@@ -14,8 +14,10 @@ const store = { get(k) { try { return localStorage.getItem(k); } catch { return 
 const send = (m) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
 
 function connect(first) {
-  if (ws && ws.readyState <= 1) { if (ws.readyState === 1) send(first); return; }
-  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  if (ws) { ws.onclose = ws.onmessage = null; ws.close(); }
+  // A szobakód a címben is benne van: a Cloudflare ez alapján találja meg a szobát.
+  const query = first.code ? `?szoba=${encodeURIComponent(first.code)}` : '';
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws${query}`);
   ws.onopen = () => send(first);
   ws.onmessage = (e) => receive(JSON.parse(e.data));
   ws.onclose = () => {
@@ -25,6 +27,8 @@ function connect(first) {
     showUI();
   };
 }
+
+setInterval(() => send({ t: 'hb' }), 15000); // életjel
 
 function receive(m) {
   if (m.t === 's') {
@@ -200,6 +204,9 @@ function sound(name) {
   if (name === 'splash') note(300, 0, 0.35, 'sine', 0.14, 60);
   if (name === 'flare') note(880, 0, 0.25, 'sine', 0.08, 1100);
   if (name === 'ember') { note(520, 0, 0.18); note(780, 0.09, 0.3); }
+  if (name === 'drum1') note(150, 0, 0.18, 'sine', 0.2, 90);
+  if (name === 'drum2') note(240, 0, 0.18, 'sine', 0.2, 150);
+  if (name === 'wrong') note(200, 0, 0.3, 'sawtooth', 0.05, 110);
   if (name === 'section') [440, 554, 659].forEach((f, i) => note(f, i * 0.1, 0.3));
   if (name === 'lit') [392, 494, 587].forEach((f) => note(f, 0, 0.9, 'sine', 0.09));
   if (name === 'win') [392, 440, 587, 740, 880].forEach((f, i) => note(f, i * 0.13, 0.5));
@@ -249,11 +256,12 @@ function text(s, x, y, size, color = '#f3ead8') {
   g.fillText(s, x, y);
 }
 
-// Világonként más ég és dombok: Alkony, Erdő, Parázs, Éjfél.
+// Világonként más ég és dombok: Alkony, Erdő, Parázs, Délibáb, Éjfél.
 const PALETTES = [
   { sky: ['#1b3a52', '#4b6478', '#94808a'], hills: ['#3f6074', '#2f5063', '#234252'], moss: '#5d9a86' },
   { sky: ['#143f46', '#3d7468', '#a3b183'], hills: ['#39705f', '#28594e', '#1e463f'], moss: '#86b45f' },
   { sky: ['#38253f', '#84455a', '#d98a5f'], hills: ['#74405a', '#59324c', '#40273f'], moss: '#c9785a' },
+  { sky: ['#1d3f63', '#8a7fae', '#f0b7a4'], hills: ['#7d76a6', '#5f5a8c', '#45436f'], moss: '#f0c987' },
   { sky: ['#0c1430', '#25305e', '#565a93'], hills: ['#2b3766', '#202a52', '#171f3f'], moss: '#7f8fd0' },
 ];
 
@@ -339,7 +347,26 @@ function drawPlayer(p, member, now, mine) {
   if (member) text(member.name, cx, y - 9, mine ? 15 : 13, mine ? '#fff' : '#d5dfda');
 }
 
-function drawEmber(x, y, now) {
+// Mennyire világít meg egy pontot egy friss felvillanás (0–1).
+function flareAt(s, x, y, now) {
+  let a = 0;
+  for (const p of s.p) {
+    const age = now - (flares.get(p[0]) ?? -1e9);
+    if (age > 1800) continue;
+    const d = Math.hypot(p[1] - x, p[2] - y);
+    a = Math.max(a, (1 - age / 1800) * Math.max(0, Math.min(1, (460 - d) / 200)));
+  }
+  return a;
+}
+
+function drawEmber(x, y, now, heavy) {
+  if (heavy) { // nehéz parázs: kőbe zárva
+    glow(x, y, 60, '#ff9a4d', 0.6);
+    rr(x - 14, y - 12, 28, 24, 7, '#4a4350');
+    rr(x - 14, y - 12, 28, 7, 5, '#6a6072');
+    rr(x - 6, y - 3, 12, 9, 4, '#ff7a3c');
+    return;
+  }
   glow(x, y, 54 + Math.sin(now / 130) * 5, '#ff9a4d', 0.75);
   g.fillStyle = '#ff7a3c';
   g.beginPath(); g.moveTo(x, y - 12); g.quadraticCurveTo(x + 11, y, x, y + 9); g.quadraticCurveTo(x - 11, y, x, y - 12); g.fill();
@@ -422,11 +449,40 @@ function drawView(s, now, vw, vh) {
     g.strokeStyle = '#6b4a3c'; g.lineWidth = 2;
     g.beginPath(); g.moveTo(x * T + 16 + shake, y * T); g.lineTo(x * T + 24 + shake, y * T + 9); g.lineTo(x * T + 38 + shake, y * T + 5); g.lineTo(x * T + 46 + shake, y * T + 16); g.stroke();
   });
+  L.shy.forEach(([x, y, w], i) => { // félénk palló: szemes, ijedős
+    if (!seen(x, w)) return;
+    if (s.sh[i] === '1') {
+      rr(x * T, y * T, w * T, 9, 3, '#b8f0e0');
+      g.fillStyle = '#1b2a38';
+      g.fillRect(x * T + w * T / 2 - 7, y * T + 2, 3, 5); g.fillRect(x * T + w * T / 2 + 4, y * T + 2, 3, 5);
+    } else {
+      g.strokeStyle = '#b8f0e060'; g.lineWidth = 2; g.setLineDash([2, 8]);
+      g.strokeRect(x * T + 2, y * T + 1, w * T - 4, 7); g.setLineDash([]);
+    }
+  });
+  L.hidden.forEach(([x, y, w, h]) => {
+    const a = seen(x, w) ? flareAt(s, (x + w / 2) * T, y * T, now) : 0;
+    if (!a) return;
+    g.globalAlpha = a;
+    rr(x * T, y * T, w * T, h * T, 5, '#e3d7f7');
+    g.globalAlpha = 1;
+  });
+  L.winds.forEach(([x, w]) => {
+    if (!seen(x, w)) return;
+    g.strokeStyle = '#f3ead8'; g.lineWidth = 2;
+    for (let i = 0; i < w * 2.5; i++) {
+      const len = 40 + (i * 37) % 60, span = w * T - len;
+      const px = x * T + span - ((now * (0.45 + (i % 5) * 0.07) + i * 211) % span), py = 90 + (i * 83.7) % 510;
+      g.globalAlpha = 0.12 + (i % 4) * 0.07;
+      g.beginPath(); g.moveTo(px, py); g.quadraticCurveTo(px + len / 2, py - 5, px + len, py); g.stroke();
+    }
+    g.globalAlpha = 1;
+  });
+  const numbered = new Set(L.seqs.flatMap((q) => q.plates));
   L.plates.forEach((p, i) => {
     if (!seen(p.x, p.w)) return;
     const on = s.pl[i] === '1', h = on ? 3 : 8;
-    rr(p.x * T + 1, p.y * T - h, p.w * T - 2, h + 2, 3, on ? '#ffc25c' : '#d0705c');
-    if (p.need > 1 && !on) text(`${p.need} fő`, (p.x + p.w / 2) * T, p.y * T + 26, 17);
+    rr(p.x * T + 1, p.y * T - h, p.w * T - 2, h + 2, 3, on ? '#ffc25c' : numbered.has(p.id) ? '#9d86d6' : '#d0705c');
   });
   L.gates.forEach((d, i) => {
     if (!seen(d.x, d.w)) return;
@@ -455,8 +511,31 @@ function drawView(s, now, vw, vh) {
     g.fillStyle = '#17303d'; g.fillRect(x * T, y * T, w * T, bottom);
     if (y > 0) { g.fillStyle = moss; g.fillRect(x * T, y * T, w * T, 6); }
   }
+  // Feliratok a talajon, ezért a talaj után rajzoljuk őket.
+  L.plates.forEach((p, i) => {
+    if (p.need > 1 && s.pl[i] !== '1' && seen(p.x, p.w)) text(`${p.need} fő`, (p.x + p.w / 2) * T, p.y * T + 28, 17);
+  });
+  L.seqs.forEach((q) => {
+    if (!seen(q.x - 30, 34)) return;
+    q.plates.forEach((id, j) => {
+      const p = L.plates.find((o) => o.id === id), px = (p.x + p.w / 2) * T;
+      const a = q.secret ? flareAt(s, px, p.y * T, now) : 1;
+      if (!a) return;
+      g.globalAlpha = a;
+      text(String(q.secret ? q.order.indexOf(j) + 1 : j + 1), px, p.y * T + 34, 28, '#ffe3a1');
+      g.globalAlpha = 1;
+    });
+  });
+  L.seqs.forEach((q, i) => {
+    if (!seen(q.x - 30, 34)) return;
+    const n = q.order.length, done = s.q[i], x0 = q.x * T - (n - 1) * 17;
+    rr(x0 - 22, q.y * T - 24, (n - 1) * 34 + 44, 40, 10, '#14283ae0');
+    q.order.forEach((v, k) => {
+      if (q.secret) { g.fillStyle = k < done ? '#ffc25c' : '#f3ead850'; g.beginPath(); g.arc(x0 + k * 34, q.y * T - 4, 8, 0, 7); g.fill(); } else text(String(v + 1), x0 + k * 34, q.y * T + 5, 26, k < done ? '#ffc25c' : k === done ? '#ffffff' : '#9fb4b8');
+    });
+  });
   for (const p of s.p) drawPlayer(p, room.members.find((m) => m.id === p[0]), now, room.mine.includes(p[0]));
-  for (const e of s.e) if (!e[2]) drawEmber(e[0], e[1] + (e[3] ? 0 : Math.sin(now / 350) * 3), now);
+  s.e.forEach((e, i) => { if (!e[2]) drawEmber(e[0], e[1] + (e[3] ? 0 : Math.sin(now / 350) * 3), now, L.embers[i].heavy); });
   for (const [x, y, w, h] of L.water) {
     if (!seen(x, w)) continue;
     g.fillStyle = '#5fa9b8b8';

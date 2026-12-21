@@ -9,7 +9,8 @@ export const LIGHT_R = 160;
 export const LEFT = 1, RIGHT = 2, JUMP = 4;
 
 const GRAV = 0.55, JUMP_V = 9.6, WALK = 3.4, ACC = 0.55, MAX_FALL = 12;
-const PUSH_V = 1.6, LIFT_V = 2, CRUMBLE = 40, REGROW = 130, CELL = 8 * T, EPS = 0.01;
+const PUSH_V = 1.6, LIFT_V = 2, CRUMBLE = 40, REGROW = 130, CELL = 8 * T,
+  WIND = 4.8, SHY_R = 140, HEAVY_JUMP = 6.8, EPS = 0.01;
 
 const hit = (a, b) =>
   a.x < b.x + b.w - EPS && a.x + a.w > b.x + EPS && a.y < b.y + b.h - EPS && a.y + a.h > b.y + EPS;
@@ -24,7 +25,9 @@ export class World {
     this.section = section;
     this.width = L.w * T;
     this.height = 22 * T;
-    this.solids = L.solids.map((s) => rect(s, 'solid'));
+    this.solids = [...L.solids, ...L.hidden].map((s) => rect(s, 'solid'));
+    this.winds = L.winds.map(([x, w]) => ({ x: x * T, w: w * T }));
+    this.seqs = L.seqs.map((q) => ({ ...q, progress: 0, timer: 0, done: false }));
     this.solids.push(
       { kind: 'solid', x: -T, y: -2000, w: T, h: 4000 },
       { kind: 'solid', x: this.width, y: -2000, w: T, h: 4000 });
@@ -35,15 +38,17 @@ export class World {
     this.gates = L.gates.map((g) => ({ ...rect([g.x, g.y, g.w, g.h], 'gate'), on: g.on, sec: g.sec, open: g.sec < section }));
     this.plates = L.plates.map((p) => ({ ...p, x: p.x * T, y: p.y * T, w: p.w * T, count: 0, active: false }));
     this.blocks = L.blocks.map((b) => ({
-      ...rect([b.x, b.y, b.w, b.h], 'block'), need: b.need, vy: 0, count: 0, sx: b.x * T, sy: b.y * T,
+      ...rect([b.x, b.y, b.w, b.h], 'block'), need: b.need, sec: b.sec, gone: false, vy: 0, count: 0, sx: b.x * T, sy: b.y * T,
     }));
     this.lights = L.lights.map(([x, y, w]) => ({ ...rect([x, y, w, 0.3], 'light'), lit: false }));
+    this.shy = L.shy.map(([x, y, w]) => ({ ...rect([x, y, w, 0.3], 'light'), lit: true }));
     this.crumbles = L.crumbles.map(([x, y, w]) => ({ ...rect([x, y, w, 0.5], 'crumble'), timer: 0, lit: true }));
-    this.thin = [...this.lights, ...this.crumbles]; // csak felülről tartanak meg
+    this.thin = [...this.lights, ...this.shy, ...this.crumbles]; // csak felülről tartanak meg
     this.lifts = L.lifts.map((l) => ({
       ...rect([l.x, l.y, l.w, 1], 'lift'), need: l.need, on: l.on, from: l.y * T, to: l.to * T, load: 0,
     }));
-    this.embers = L.embers.map(({ x, y, sec }) => ({
+    this.embers = L.embers.map(({ x, y, sec, heavy }) => ({
+      heavy: !!heavy,
       x: x * T, y: y * T, hx: x * T, hy: y * T, sec, by: null, done: sec < section,
     }));
     this.enter(section);
@@ -56,6 +61,8 @@ export class World {
   // Belépés egy fejezetbe: innentől itt éled újra mindenki.
   enter(i) {
     this.section = i;
+    // A kész fejezetek ládái eltűnnek, hogy ne lehessen őket áttolni a következőbe.
+    for (const b of this.blocks) if (b.sec < i) Object.assign(b, { gone: true, y: -9999 });
     this.beacon = { x: this.L.sections[i].beacon * T, y: 16 * T, w: 4 * T, h: 3 * T, inside: 0 };
     this.beacon.lit = this.embers.every((e) => e.sec !== i || e.done);
   }
@@ -171,12 +178,42 @@ export class World {
     this.stepGoal();
   }
 
-  active(ids) { return this.plates.some((p) => p.active && ids.includes(p.id)); }
+  active(ids) {
+    return this.plates.some((p) => p.active && ids.includes(p.id)) || this.seqs.some((q) => q.done && ids.includes(q.id));
+  }
+
+  // Egy lapra való érkezés: jó volt-e a sorrendben?
+  hitPlate(id) {
+    for (const q of this.seqs) {
+      const i = q.plates.indexOf(id);
+      if (i < 0 || q.done) continue;
+      if (q.order[q.progress] === i) q.progress++;
+      else {
+        if (q.progress) this.events.push('wrong');
+        q.progress = q.order[0] === i ? 1 : 0;
+      }
+      q.timer = 0;
+      if (q.progress) this.events.push(i % 2 ? 'drum2' : 'drum1');
+      if (q.progress === q.order.length) { q.done = true; this.events.push('ember'); }
+    }
+  }
+
+  // Szél ellen csak az előttünk lévő láda véd.
+  windy(p) {
+    const c = p.x + PW / 2;
+    return this.winds.some((w) => c > w.x && c < w.x + w.w) &&
+      !this.blocks.some((b) => b.x >= p.x + PW - 4 && b.x - p.x < 8 * T && p.y + PH > b.y + 4 && p.y < b.y + b.h);
+  }
 
   stepPlates() {
+    for (const q of this.seqs) {
+      if (!q.done && q.window && q.progress && ++q.timer > q.window) { q.progress = 0; this.events.push('wrong'); }
+    }
     for (const pl of this.plates) {
       const on = (b) => b.x + b.w / 2 >= pl.x && b.x + b.w / 2 <= pl.x + pl.w && Math.abs(b.y + b.h - pl.y) < 4;
       const direct = this.players.filter(on);
+      if (direct.length && !pl.down) this.hitPlate(pl.id);
+      pl.down = direct.length > 0;
       pl.count = this.players.filter((p) => direct.includes(p) || direct.some((d) => this.restsOn(p, d))).length;
       const heavy = this.blocks.some(on);
       pl.active = (pl.latch && pl.active) || heavy || pl.count >= this.need(pl.need);
@@ -193,6 +230,10 @@ export class World {
       const cx = l.x + l.w / 2;
       const near = this.players.filter((p) => Math.hypot(p.x + PW / 2 - cx, p.y + PH / 2 - l.y) < LIGHT_R).length;
       l.lit = near >= this.need(2);
+    }
+    for (const l of this.shy) {
+      const cx = l.x + l.w / 2;
+      l.lit = this.players.filter((p) => Math.hypot(p.x + PW / 2 - cx, p.y + PH / 2 - l.y) < SHY_R).length < 2;
     }
   }
 
@@ -226,6 +267,7 @@ export class World {
 
   stepBlocks() {
     for (const b of this.blocks) {
+      if (b.gone) continue;
       b.count = 0;
       for (const dir of [1, -1]) {
         const key = dir > 0 ? RIGHT : LEFT;
@@ -260,7 +302,7 @@ export class World {
     for (const p of byX) {
       const dir = dirOf(p);
       if (dir) p.face = dir;
-      const target = dir * WALK;
+      const target = dir * WALK - (this.windy(p) ? WIND : 0);
       p.vx += Math.max(-ACC, Math.min(ACC, target - p.vx));
       const before = p.x;
       this.moveX(p, p.vx);
@@ -273,7 +315,7 @@ export class World {
       p.coyote = p.support ? 5 : Math.max(0, p.coyote - 1);
       p.vy = Math.min(MAX_FALL, p.vy + GRAV);
       if (p.buffer && p.coyote) {
-        p.vy = -JUMP_V;
+        p.vy = this.embers.some((e) => e.heavy && e.by === p.id) ? -HEAVY_JUMP : -JUMP_V;
         p.buffer = p.coyote = 0;
         this.events.push('jump');
       } else if (!(p.input & JUMP) && p.vy < -4) {
@@ -334,6 +376,8 @@ export class World {
       g: this.gates.map((g) => (g.open ? 1 : 0)).join(''),
       pl: this.plates.map((p) => (p.active ? 1 : 0)).join(''),
       lt: this.lights.map((l) => (l.lit ? 1 : 0)).join(''),
+      sh: this.shy.map((l) => (l.lit ? 1 : 0)).join(''),
+      q: this.seqs.map((q) => (q.done ? q.order.length : q.progress)),
       // 0 = ép, 1 = remeg, 2 = leomlott
       cr: this.crumbles.map((c) => (c.lit ? (c.timer ? 1 : 0) : 2)).join(''),
       c: this.section,

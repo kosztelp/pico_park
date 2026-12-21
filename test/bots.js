@@ -1,5 +1,5 @@
 // Robotjátékosok: minden fejezettípushoz tudnak egy megoldást, csak gombnyomásokkal.
-import { World, T, PW, PH, LEFT, RIGHT, JUMP } from '../shared/sim.js';
+import { World, T, PW, PH, LEFT, RIGHT, JUMP } from '../public/shared/sim.js';
 
 const G = 19;
 const cx = (p) => p.x + PW / 2;
@@ -216,6 +216,62 @@ const scripts = {
     while (lift().y > lift().to) yield;
     yield* spread(w, rest, X + 18.2);
   },
+  * ritmus({ w, X, team, seq }) {
+    const t = team();
+    yield* go(w, t[0], X + 20, { tol: 10 });
+    yield* spread(w, t.slice(1, -1), X + 16.5);
+    const left = t.at(-1), who = [left, t[0]];
+    yield* go(w, left, X + 9, { tol: 10 });
+    yield* wait(90);
+    while (!seq().done) {
+      const p = who[seq().order[seq().progress]];
+      while (!p.support) yield;
+      p.input = JUMP; yield* wait(3); p.input = 0;
+      yield; while (!p.support) yield;
+      yield* wait(2);
+    }
+  },
+  * titkos({ w, X, team, seq }) {
+    const p = team()[0], gap = (i) => X + 9 + 4 * i - 0.5; // az i. lap előtti rés
+    let at = 0;
+    yield* go(w, p, gap(0));
+    for (const target of seq().order) {
+      while (at !== target) { // átugrik a közbeeső lapokon
+        const dir = target > at ? 1 : -1;
+        yield* go(w, p, dir > 0 ? gap(at) : gap(at) - 1.6, { tol: 4 });
+        p.input = JUMP;
+        yield* wait(2);
+        const goal = gap(at + dir) - 0.6;
+        do { const d = goal * T - cx(p) - p.vx * 3; p.input = JUMP | (Math.abs(d) < 5 ? 0 : d > 0 ? RIGHT : LEFT); yield; } while (!p.support);
+        p.input = 0;
+        yield* wait(8);
+        at += dir;
+      }
+      yield* go(w, p, X + 9.8 + 4 * at, { tol: 8 });
+      yield* wait(3);
+      yield* go(w, p, gap(at));
+    }
+    if (!seq().done) throw new Error('rossz sorrend');
+  },
+  * nehez({ w, X, team, embers }, m = 1) {
+    const carrier = team()[0];
+    yield* go(w, carrier, X + 9);
+    for (let j = 0; j < m; j++) {
+      const s = X + 13 + 9 * j, helper = team().filter((p) => p !== carrier)[0];
+      yield* go(w, helper, s - 0.5, { tol: 3 });
+      yield* mount(w, carrier, helper, s - 1.8);
+      yield* leap(w, carrier, s + 4);
+      yield* go(w, helper, s + 5);
+    }
+    if (embers()[0].by !== carrier.id && !embers()[0].done) throw new Error('elveszett a parázs');
+  },
+  * szel({ w, X, team, block }, len) {
+    yield* push(w, team(), block(), X + 11 + len + 7);
+  },
+  * felenk({ w, X, end, team }, len, gap = 0) {
+    yield* hop(w, team(), Array.from({ length: len }, (_, i) => X + 14 + gap + i * (2 + gap)), end);
+  },
+  * rejtett(ctx, count, pw, gap) { yield* scripts.oszlopok(ctx, count, pw, gap); },
   * fuggo({ w, X, team, below, embers }, k = 1, m = 1) {
     for (let j = 0; j < m; j++) {
       const e = embers()[j];
@@ -244,8 +300,15 @@ const scripts = {
 function* hop(w, t, stones, end, pause = 0) {
   for (const [rank, p] of t.entries()) {
     for (let i = 0; i < stones.length; i++) {
-      yield* until(go(w, p, stones[i], { tol: 13 }), () => i && cx(p) < (stones[0] - 3) * T);
-      if (i && cx(p) < (stones[0] - 3) * T) { i = -1; yield* wait(140); }
+      let fell = false;
+      yield* until(go(w, p, stones[i], { tol: 13 }), () => (fell = p.y > 19.4 * T || (i > 0 && cx(p) < (stones[0] - 3) * T)));
+      if (fell) { // nekifutás nyugalomból, más ütemben
+        p.input = 0;
+        yield* wait(140);
+        yield* go(w, p, stones[0] - 4.2);
+        yield* wait(10);
+        i = -1;
+      }
     }
     yield* go(w, p, end + 5.2 - rank * 0.9, { tol: 14 });
     yield* wait(pause);
@@ -280,6 +343,7 @@ export function* solve(w) {
       team: () => [...w.players].sort((a, b) => b.x - a.x),
       below: (k) => Math.min(k, w.players.length - 1),
       block: (j = 0) => w.blocks.filter(inside)[j],
+      seq: () => w.seqs.find((q) => inside({ x: q.x * T })),
       lift: () => w.lifts.find(inside),
       embers: () => w.embers.filter((e) => e.sec === i),
     };
