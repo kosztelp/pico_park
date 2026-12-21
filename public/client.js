@@ -59,6 +59,7 @@ function setLevel(n, z) {
   buf = [];
   winAt = 0;
   camX = 0;
+  split = null;
   $('lvName').textContent = `${n + 1}. ${LEVELS[n].name}`;
 }
 
@@ -346,17 +347,51 @@ function drawEmber(x, y, now) {
   g.beginPath(); g.arc(x, y + 2, 3.5, 0, 7); g.fill();
 }
 
+// Osztott képernyő: [bal kamera, jobb kamera], vagy null, ha mindenki elfér egy képen.
+let split = null;
+
+// A kamera új helye, ha `x`-et szeretnénk középen látni.
+function follow(cam, x, vw) {
+  const max = level.w * T - vw;
+  // Érintőképernyőn a pálya szélén is hagyunk helyet a gomboknak.
+  const pad = $('touch').hidden ? 0 : 260;
+  const target = max < 0 && !pad ? max / 2 : Math.max(-pad, Math.min(Math.max(max, 0) + pad, x - vw / 2));
+  return Math.abs(target - cam) > 700 ? target : cam + (target - cam) * 0.12;
+}
+
 function drawWorld(s, now, vw, vh) {
-  const L = level, worldW = L.w * T;
-  const mine = s.p.filter((p) => room.mine.includes(p[0]));
-  if (mine.length) {
-    const want = mine.reduce((a, p) => a + p[1], 0) / mine.length + PW / 2 - vw / 2;
-    const max = worldW - vw;
-    // Érintőképernyőn a pálya szélén is hagyunk helyet a gomboknak.
-    const pad = $('touch').hidden ? 0 : 260;
-    const target = max < 0 && !pad ? max / 2 : Math.max(-pad, Math.min(Math.max(max, 0) + pad, want));
-    camX = Math.abs(target - camX) > 700 ? target : camX + (target - camX) * 0.12;
+  const xs = s.p.filter((p) => room.mine.includes(p[0])).map((p) => p[1] + PW / 2).sort((a, b) => a - b);
+  const apart = xs.length === 2 ? xs[1] - xs[0] : 0;
+  // Két külön küszöb, hogy a határon ne villogjon oda-vissza.
+  if (!split && apart > vw - 160) split = [camX, camX + vw / 2];
+  else if (split && apart < vw - 320) { camX = (split[0] + split[1] - vw / 2) / 2; split = null; }
+
+  if (split) {
+    const half = vw / 2;
+    split = split.map((cam, i) => follow(cam, xs[i], half));
+    split.forEach((cam, i) => {
+      g.save();
+      g.beginPath();
+      g.rect(i * half, 0, half, vh);
+      g.clip();
+      g.translate(i * half, 0);
+      camX = cam;
+      drawView(s, now, half, vh);
+      g.restore();
+    });
+    g.fillStyle = '#14283a';
+    g.fillRect(half - 3, 0, 6, vh);
+  } else {
+    if (xs.length) camX = follow(camX, xs.reduce((a, x) => a + x, 0) / xs.length, vw);
+    drawView(s, now, vw, vh);
   }
+  if (winAt) text(levelIdx + 1 < LEVELS.length ? 'Ég a torony! Jön a következő.' : 'Ég az utolsó torony is!', vw / 2, vh * 0.42, 52, '#ffe3a1');
+  else if (s.p.length < 2) text('Várunk még egy játékosra', vw / 2, vh * 0.42, 34);
+}
+
+// Egyetlen nézet kirajzolása a camX kamerával.
+function drawView(s, now, vw, vh) {
+  const L = level, worldW = L.w * T;
   backdrop(vw, vh, now, s.bc[0]);
   g.save();
   g.translate(-camX, 0);
@@ -430,8 +465,6 @@ function drawWorld(s, now, vw, vh) {
     g.lineTo((x + w) * T, Math.max(vh, (y + h) * T)); g.fill();
   }
   g.restore();
-  if (winAt) text(levelIdx + 1 < LEVELS.length ? 'Ég a torony! Jön a következő.' : 'Ég az utolsó torony is!', vw / 2, vh * 0.42, 52, '#ffe3a1');
-  else if (s.p.length < 2) text('Várunk még egy játékosra', vw / 2, vh * 0.42, 34);
 }
 
 // A főképernyő háttere: alvó torony és néhány lámpás.

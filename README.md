@@ -21,6 +21,7 @@ Egyedül is kipróbálható: a lobbiban hozzáadható egy második játékos ugy
 | 1. játékos | A D W / szóköz (egyedül a nyilak is) | E | R |
 | 2. játékos ugyanazon a gépen | nyilak | . | - |
 
+Ha a két játékos túl messze kerül egymástól, a képernyő kettéválik.
 Mobilon érintőgombok jelennek meg.
 
 ## Felépítés
