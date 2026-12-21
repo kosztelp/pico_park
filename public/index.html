@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Pislák</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='6' y='9' width='20' height='19' rx='7' fill='%23ffc25c'/%3E%3Cpath d='M9 9h14l-3-5h-8z' fill='%23233a4d'/%3E%3Ccircle cx='13' cy='19' r='2' fill='%23233a4d'/%3E%3Ccircle cx='20' cy='19' r='2' fill='%23233a4d'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<canvas id="c" aria-label="Játéktér"></canvas>
+
+<section id="home" class="screen">
+  <h1>Pislák</h1>
+  <p class="lead">Kialudt a világítótorony. Vigyétek vissza bele a parazsat, együtt.</p>
+  <form id="homeForm">
+    <label for="name">Neved</label>
+    <input id="name" maxlength="12" autocomplete="nickname" placeholder="pl. Zsófi">
+    <button class="primary" id="create" type="button">Új szoba</button>
+    <label for="code">Vagy lépj be kóddal</label>
+    <div class="row">
+      <input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD">
+      <button id="join" type="submit">Belépés</button>
+    </div>
+  </form>
+</section>
+
+<section id="lobby" class="screen" hidden>
+  <p class="lead">A szoba kódja</p>
+  <h2 id="roomCode"></h2>
+  <button id="copy" type="button">Meghívó link másolása</button>
+  <ul id="members"></ul>
+  <button id="second" type="button">Második játékos ezen a billentyűzeten</button>
+  <div id="hostBox">
+    <label for="level">Kezdő pálya</label>
+    <select id="level"></select>
+    <button class="primary" id="start" type="button">Indulás</button>
+  </div>
+  <p id="waitMsg"></p>
+  <dl class="keys">
+    <dt>Mozgás, ugrás</dt><dd><kbd>A</kbd> <kbd>D</kbd> <kbd>W</kbd> vagy nyilak és szóköz</dd>
+    <dt>Felvillanás</dt><dd><kbd>E</kbd></dd>
+    <dt>Vissza a rajthoz</dt><dd><kbd>R</kbd></dd>
+    <dt class="p2">2. játékos</dt><dd class="p2">nyilak, <kbd>.</kbd> felvillan, <kbd>-</kbd> rajthoz</dd>
+  </dl>
+  <button class="quiet" id="leave" type="button">Kilépés a szobából</button>
+</section>
+
+<div id="hud" hidden>
+  <div id="hudText"><strong id="lvName"></strong><span id="lvHint"></span></div>
+  <div id="hudBtns">
+    <button id="mute" type="button">Hang ki</button>
+    <button id="restart" type="button">Pálya elölről</button>
+    <button id="toLobby" type="button">Lobbi</button>
+  </div>
+</div>
+<div id="touch" hidden>
+  <div><button data-k="1" aria-label="Balra">◀</button><button data-k="2" aria-label="Jobbra">▶</button></div>
+  <div><button data-a="respawn" aria-label="Vissza a rajthoz">↺</button><button data-a="flare" aria-label="Felvillanás">✦</button><button data-k="4" aria-label="Ugrás">▲</button></div>
+</div>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="/client.js"></script>
+</body>
+</html>

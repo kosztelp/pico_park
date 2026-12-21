@@ -1,1 +1,35 @@
-# pico_parn
+# Pislák
+
+Online kooperatív puzzle-platformer 2–6 játékosnak, böngészőben. Kis lámpások visznek
+parazsat a kialudt világítótoronyhoz. Minden pályához legalább két játékos kell.
+
+## Indítás
+
+```sh
+npm install
+npm start        # http://localhost:3000, a PORT változóval átállítható
+npm test         # robotok végigjátsszák az összes pályát 2, 3 és 6 fővel
+```
+
+Egyedül is kipróbálható: a lobbiban hozzáadható egy második játékos ugyanarra a billentyűzetre.
+
+## Irányítás
+
+| | Mozgás, ugrás | Felvillanás | Vissza a rajthoz |
+|---|---|---|---|
+| 1. játékos | A D W / szóköz (egyedül a nyilak is) | E | R |
+| 2. játékos ugyanazon a gépen | nyilak | . | - |
+
+Mobilon érintőgombok jelennek meg.
+
+## Felépítés
+
+- `shared/levels.js` – pályák; a formátum a fájl elején van leírva
+- `shared/sim.js` – fizika és szabályok, 60 lépés/mp
+- `server.js` – HTTP és WebSocket, szobák; a szerver számol mindent, 30 pillanatkép/mp
+- `public/` – kliens (canvas, külső könyvtár nélkül)
+
+Az interneten való játékhoz olyan Node-tárhely kell, amely támogatja a WebSocketet. A szobák
+a memóriában élnek, ezért egyetlen példányban fusson, és újraindításkor a szobák elvesznek.
+
+A Baloo 2 betűtípus licence: `public/fonts/OFL.txt` (SIL OFL 1.1).

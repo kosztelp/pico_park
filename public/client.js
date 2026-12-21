@@ -1,0 +1,406 @@
+import { LEVELS } from '/shared/levels.js';
+import { T, TICK_MS, PW, PH, LEFT, RIGHT, JUMP } from '/shared/sim.js';
+
+const $ = (id) => document.getElementById(id);
+const COLORS = ['#ffc25c', '#ff8f78', '#8fe0b0', '#8ec9ff', '#e3a6f2', '#f4f0dc'];
+const DELAY = 50; // ms interpolációs puffer
+const canvas = $('c'), g = canvas.getContext('2d');
+
+let ws, room = null, buf = [], offset = null, levelIdx = -1, camX = 0, winAt = 0;
+const flares = new Map();
+const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* privát mód */ } } };
+
+// ---------- hálózat ----------
+const send = (m) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
+
+function connect(first) {
+  if (ws && ws.readyState <= 1) { if (ws.readyState === 1) send(first); return; }
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws.onopen = () => send(first);
+  ws.onmessage = (e) => receive(JSON.parse(e.data));
+  ws.onclose = () => {
+    toast(room ? 'Megszakadt a kapcsolat. Lépj be újra a kóddal.' : 'Nem érem el a szervert. Próbáld újra.');
+    if (room) $('code').value = room.code;
+    room = null;
+    showUI();
+  };
+}
+
+function receive(m) {
+  if (m.t === 's') {
+    const now = performance.now(), o = now - m.k * TICK_MS;
+    offset = offset === null || Math.abs(o - offset) > 1000 ? o : Math.min(offset + 0.1, o);
+    if (m.n !== levelIdx) setLevel(m.n);
+    winAt = m.w ? winAt || now : 0;
+    m.ev.forEach(sound);
+    buf.push(m);
+    if (buf.length > 40) buf.shift();
+  } else if (m.t === 'room') {
+    const wasPlaying = room?.playing;
+    room = m;
+    history.replaceState(null, '', `?szoba=${m.code}`);
+    if (!m.playing) { buf = []; levelIdx = -1; }
+    if (m.playing !== wasPlaying) { held.fill(0); offset = null; }
+    showUI();
+  } else if (m.t === 'flare') {
+    flares.set(m.id, performance.now());
+    sound('flare');
+  } else if (m.t === 'finished') toast('Ég a fény minden toronyban. Végigvittétek a játékot!', 8000);
+  else if (m.t === 'error') toast(m.text);
+}
+
+function setLevel(n) {
+  levelIdx = n;
+  buf = [];
+  winAt = 0;
+  camX = 0;
+  $('lvName').textContent = `${n + 1}. ${LEVELS[n].name}`;
+  $('lvHint').textContent = LEVELS[n].hint;
+}
+
+// ---------- felület ----------
+let toastTimer;
+function toast(text, ms = 4000) {
+  $('toast').textContent = text;
+  $('toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, ms);
+}
+
+function showUI() {
+  $('home').hidden = !!room;
+  $('lobby').hidden = !room || room.playing;
+  $('hud').hidden = !room?.playing;
+  $('touch').hidden = !room?.playing || !matchMedia('(pointer: coarse)').matches;
+  if (!room) return;
+  $('roomCode').textContent = room.code;
+  $('members').replaceChildren(...room.members.map((p) => {
+    const li = document.createElement('li'), dot = document.createElement('i');
+    dot.style.background = COLORS[p.color];
+    li.append(dot, p.name);
+    if (room.mine.includes(p.id)) {
+      const s = document.createElement('small');
+      s.textContent = p.id === room.mine[0] ? 'te' : 'te, 2. játékos';
+      li.append(s);
+    }
+    return li;
+  }));
+  const enough = room.members.length >= room.min;
+  $('hostBox').hidden = !room.host;
+  $('start').disabled = !enough;
+  $('second').hidden = room.mine.length > 1 || room.members.length >= room.max;
+  document.querySelectorAll('.p2').forEach((e) => { e.hidden = room.mine.length < 2; });
+  $('waitMsg').textContent = !enough ? 'Még legalább egy játékos kell az induláshoz.' : room.host ? '' : 'A házigazda indítja a játékot.';
+  $('restart').hidden = $('toLobby').hidden = !room.host;
+}
+
+LEVELS.forEach((l, i) => $('level').add(new Option(`${i + 1}. ${l.name}`, i)));
+$('name').value = store.get('pislak-nev') || '';
+$('code').value = new URLSearchParams(location.search).get('szoba')?.slice(0, 4).toUpperCase() || '';
+const myName = () => { store.set('pislak-nev', $('name').value); return $('name').value; };
+$('create').onclick = () => { audio(); connect({ t: 'create', name: myName() }); };
+$('homeForm').onsubmit = (e) => {
+  e.preventDefault();
+  audio();
+  const code = $('code').value.trim().toUpperCase();
+  if (code.length !== 4) return toast('A szobakód 4 betű.');
+  connect({ t: 'join', code, name: myName() });
+};
+$('second').onclick = () => send({ t: 'second', name: `${($('name').value || 'Névtelen').slice(0, 10)} 2` });
+$('start').onclick = () => { send({ t: 'start', level: +$('level').value }); $('start').blur(); };
+$('restart').onclick = (e) => { send({ t: 'restart' }); levelIdx = -1; e.target.blur(); };
+$('toLobby').onclick = () => send({ t: 'lobby' });
+$('leave').onclick = () => { send({ t: 'leave' }); room = null; history.replaceState(null, '', '/'); showUI(); };
+$('copy').onclick = async () => {
+  const link = `${location.origin}/?szoba=${room.code}`;
+  try { await navigator.clipboard.writeText(link); toast('Kimásoltam a linket.'); } catch { toast(link, 12000); }
+};
+
+// ---------- irányítás ----------
+const held = [0, 0], sent = [0, 0];
+const down = new Set();
+const WASD = { KeyA: LEFT, KeyD: RIGHT, KeyW: JUMP, Space: JUMP };
+const ARROWS = { ArrowLeft: LEFT, ArrowRight: RIGHT, ArrowUp: JUMP };
+let touchBits = 0;
+
+function updateInput() {
+  const two = room?.mine.length > 1;
+  held[0] = touchBits;
+  held[1] = 0;
+  for (const code of down) {
+    held[0] |= WASD[code] || 0;
+    held[two ? 1 : 0] |= ARROWS[code] || 0;
+  }
+  for (const s of two ? [0, 1] : [0]) {
+    if (held[s] !== sent[s]) { sent[s] = held[s]; send({ t: 'input', s, b: held[s] }); }
+  }
+}
+addEventListener('keydown', (e) => {
+  if (!room?.playing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code in WASD || e.code in ARROWS) {
+    if (e.target.tagName !== 'BUTTON' || e.code !== 'Space') e.preventDefault();
+    down.add(e.code);
+    updateInput();
+  } else if (!e.repeat) {
+    if (e.code === 'KeyE') send({ t: 'flare', s: 0 });
+    if (e.code === 'KeyR') send({ t: 'respawn', s: 0 });
+    if (e.code === 'Period') send({ t: 'flare', s: 1 });
+    if (e.code === 'Slash') send({ t: 'respawn', s: 1 }); // magyar kiosztáson ez a „-”
+  }
+});
+addEventListener('keyup', (e) => { down.delete(e.code); updateInput(); });
+addEventListener('blur', () => { down.clear(); touchBits = 0; updateInput(); });
+document.querySelectorAll('#touch button').forEach((b) => {
+  const bit = +b.dataset.k || 0;
+  b.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (bit) { b.setPointerCapture(e.pointerId); touchBits |= bit; updateInput(); } else send({ t: b.dataset.a, s: 0 });
+  });
+  for (const ev of ['pointerup', 'pointercancel']) b.addEventListener(ev, () => { touchBits &= ~bit; updateInput(); });
+  b.addEventListener('contextmenu', (e) => e.preventDefault());
+});
+
+// ---------- hang ----------
+let ac, muted = store.get('pislak-nema') === '1';
+const setMuteLabel = () => { $('mute').textContent = muted ? 'Hang be' : 'Hang ki'; };
+setMuteLabel();
+$('mute').onclick = (e) => { muted = !muted; store.set('pislak-nema', muted ? '1' : '0'); setMuteLabel(); e.target.blur(); };
+function audio() { try { ac ??= new AudioContext(); ac.resume(); } catch { /* nincs hang */ } }
+function note(f, at, len, type = 'triangle', vol = 0.12, to = f) {
+  const o = ac.createOscillator(), v = ac.createGain(), t = ac.currentTime + at;
+  o.type = type;
+  o.frequency.setValueAtTime(f, t);
+  o.frequency.exponentialRampToValueAtTime(to, t + len);
+  v.gain.setValueAtTime(vol, t);
+  v.gain.exponentialRampToValueAtTime(0.001, t + len);
+  o.connect(v).connect(ac.destination);
+  o.start(t);
+  o.stop(t + len);
+}
+function sound(name) {
+  if (!ac || muted) return;
+  if (name === 'jump') note(230, 0, 0.12, 'triangle', 0.07, 390);
+  if (name === 'splash') note(300, 0, 0.35, 'sine', 0.14, 60);
+  if (name === 'flare') note(880, 0, 0.25, 'sine', 0.08, 1100);
+  if (name === 'ember') { note(520, 0, 0.18); note(780, 0.09, 0.3); }
+  if (name === 'lit') [392, 494, 587].forEach((f) => note(f, 0, 0.9, 'sine', 0.09));
+  if (name === 'win') [392, 440, 587, 740, 880].forEach((f, i) => note(f, i * 0.13, 0.5));
+}
+
+// ---------- rajzolás ----------
+const lerp = (a, b, t) => (Math.abs(a - b) > 150 ? b : a + (b - a) * t);
+
+function sample(now) {
+  if (!buf.length) return null;
+  const tick = (now - offset - DELAY) / TICK_MS;
+  let i = buf.length - 1;
+  while (i > 0 && buf[i].k > tick) i--;
+  const a = buf[i], b = buf[i + 1];
+  if (!b) return a;
+  const t = Math.max(0, Math.min(1, (tick - a.k) / (b.k - a.k)));
+  const old = new Map(a.p.map((p) => [p[0], p]));
+  return {
+    ...a,
+    p: b.p.map((p) => { const q = old.get(p[0]) || p; return [p[0], lerp(q[1], p[1], t), lerp(q[2], p[2], t), ...p.slice(3)]; }),
+    b: b.b.map((v, j) => [lerp(a.b[j][0], v[0], t), lerp(a.b[j][1], v[1], t), v[2], v[3]]),
+    l: b.l.map((v, j) => [lerp(a.l[j][0], v[0], t), v[1], v[2]]),
+    e: b.e.map((v, j) => [lerp(a.e[j][0], v[0], t), lerp(a.e[j][1], v[1], t), v[2], v[3]]),
+  };
+}
+
+function rr(x, y, w, h, r, fill) { g.fillStyle = fill; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); }
+function glow(x, y, r, color, alpha) {
+  const gr = g.createRadialGradient(x, y, 0, x, y, r);
+  gr.addColorStop(0, color);
+  gr.addColorStop(1, `${color}00`);
+  g.globalAlpha = alpha;
+  g.globalCompositeOperation = 'lighter';
+  g.fillStyle = gr;
+  g.fillRect(x - r, y - r, r * 2, r * 2);
+  g.globalCompositeOperation = 'source-over';
+  g.globalAlpha = 1;
+}
+function text(s, x, y, size, color = '#f3ead8') {
+  g.font = `800 ${size}px Baloo, sans-serif`;
+  g.textAlign = 'center';
+  g.lineWidth = 4;
+  g.strokeStyle = '#14283acc';
+  g.lineJoin = 'round';
+  g.strokeText(s, x, y);
+  g.fillStyle = color;
+  g.fillText(s, x, y);
+}
+
+function backdrop(vw, vh, now, lit) {
+  const sky = g.createLinearGradient(0, 0, 0, vh);
+  sky.addColorStop(0, '#1b3a52');
+  sky.addColorStop(0.6, lit ? '#8a6d78' : '#4b6478');
+  sky.addColorStop(1, lit ? '#e8a27c' : '#94808a');
+  g.fillStyle = sky;
+  g.fillRect(0, 0, vw, vh);
+  g.fillStyle = '#f3ead8';
+  for (let i = 0; i < 46; i++) { // csillagok
+    g.globalAlpha = 0.35 + 0.3 * Math.sin(now / 900 + i * 2.4);
+    g.fillRect((i * 397.3) % vw, (i * 131.7) % (vh * 0.5), 2, 2);
+  }
+  g.globalAlpha = 1;
+  [['#3f6074', 0.62, 70, 0.0052, 0.15], ['#2f5063', 0.73, 52, 0.0083, 0.3], ['#234252', 0.84, 34, 0.0131, 0.5]].forEach(([c, y, amp, f, par], k) => {
+    g.fillStyle = c;
+    g.beginPath();
+    g.moveTo(0, vh);
+    for (let x = 0; x <= vw + 16; x += 16) {
+      const u = (x + camX * par) * f + k * 9;
+      g.lineTo(x, vh * y + Math.sin(u) * amp + Math.sin(u * 2.3) * amp * 0.35);
+    }
+    g.lineTo(vw, vh);
+    g.fill();
+  });
+}
+
+function drawBeacon(L, s, now) {
+  const [bx, by] = L.beacon, x = bx * T, y = by * T, lit = s.bc[0], w = 4 * T;
+  if (lit) {
+    glow(x + w / 2, y - 176, 260 + Math.sin(now / 200) * 8, '#ffc25c', 0.6);
+    g.fillStyle = '#ffc25c22';
+    g.fillRect(x, y - 96, w, 96);
+  }
+  g.fillStyle = '#d9cdb8';
+  g.beginPath(); g.moveTo(x + 26, y); g.lineTo(x + 42, y - 150); g.lineTo(x + w - 42, y - 150); g.lineTo(x + w - 26, y); g.fill();
+  g.fillStyle = '#b4574a';
+  for (const k of [0.18, 0.58]) {
+    const i1 = 26 + 16 * k, i2 = 26 + 16 * (k + 0.2);
+    g.beginPath(); g.moveTo(x + i1, y - 150 * k); g.lineTo(x + i2, y - 150 * (k + 0.2)); g.lineTo(x + w - i2, y - 150 * (k + 0.2)); g.lineTo(x + w - i1, y - 150 * k); g.fill();
+  }
+  rr(x + 32, y - 158, w - 64, 10, 3, '#1c3444');
+  rr(x + 42, y - 196, w - 84, 38, 4, lit ? '#ffe3a1' : '#36566a');
+  g.fillStyle = '#1c3444';
+  g.beginPath(); g.moveTo(x + 34, y - 194); g.lineTo(x + w / 2, y - 222); g.lineTo(x + w - 34, y - 194); g.fill();
+  s.e.forEach((e, i) => { // ennyi parázs kell
+    g.fillStyle = e[2] ? '#ffc25c' : '#14283a';
+    g.beginPath(); g.arc(x + w / 2 + (i - (s.e.length - 1) / 2) * 18, y - 128, 6, 0, 7); g.fill();
+  });
+  if (lit && !s.w) text(`${s.bc[1]}/${s.p.length}`, x + w / 2, y - 234, 22, '#ffe3a1');
+}
+
+function drawPlayer(p, member, now, mine) {
+  const [id, x, y, face, ground, run] = p, c = COLORS[member?.color ?? 0], cx = x + PW / 2;
+  const age = now - (flares.get(id) ?? -1e9), fl = age < 700 ? 1 - age / 700 : 0;
+  glow(cx, y + 16, 88 + fl * 130, c, 0.3 + fl * 0.5);
+  const step = run && ground ? Math.sin(now / 45) * 3 : 0;
+  rr(x + 4, y + PH - 6 + Math.min(0, step), 7, 6, 2, '#14283a');
+  rr(x + PW - 11, y + PH - 6 + Math.min(0, -step), 7, 6, 2, '#14283a');
+  rr(x, y + 6, PW, PH - 9, 8, c); // üvegtest
+  rr(x + 3, y + 9, PW - 6, 7, 5, '#ffffff66');
+  g.fillStyle = '#233a4d'; // kupak
+  g.beginPath(); g.moveTo(x + 1, y + 8); g.lineTo(x + 7, y); g.lineTo(x + PW - 7, y); g.lineTo(x + PW - 1, y + 8); g.fill();
+  const blink = (now + id * 700) % 3400 < 110;
+  g.fillStyle = '#1b2a38';
+  for (const d of [-5, 5]) g.fillRect(cx + d + face * 4 - 1.5, y + (blink ? 19 : 16), 3.5, blink ? 1.5 : 7);
+  if (member) text(member.name, cx, y - 9, mine ? 15 : 13, mine ? '#fff' : '#d5dfda');
+}
+
+function drawEmber(x, y, now) {
+  glow(x, y, 54 + Math.sin(now / 130) * 5, '#ff9a4d', 0.75);
+  g.fillStyle = '#ff7a3c';
+  g.beginPath(); g.moveTo(x, y - 12); g.quadraticCurveTo(x + 11, y, x, y + 9); g.quadraticCurveTo(x - 11, y, x, y - 12); g.fill();
+  g.fillStyle = '#ffe9b0';
+  g.beginPath(); g.arc(x, y + 2, 3.5, 0, 7); g.fill();
+}
+
+function drawWorld(s, now, vw, vh) {
+  const L = LEVELS[levelIdx], worldW = L.w * T;
+  const mine = s.p.filter((p) => room.mine.includes(p[0]));
+  if (mine.length) {
+    const want = mine.reduce((a, p) => a + p[1], 0) / mine.length + PW / 2 - vw / 2;
+    const max = worldW - vw;
+    // Érintőképernyőn a pálya szélén is hagyunk helyet a gomboknak.
+    const pad = $('touch').hidden ? 0 : 260;
+    const target = max < 0 && !pad ? max / 2 : Math.max(-pad, Math.min(Math.max(max, 0) + pad, want));
+    camX = Math.abs(target - camX) > 700 ? target : camX + (target - camX) * 0.12;
+  }
+  backdrop(vw, vh, now, s.bc[0]);
+  g.save();
+  g.translate(-camX, 0);
+  g.fillStyle = '#17303d';
+  g.fillRect(-1000, 0, 1000, vh);
+  g.fillRect(worldW, 0, 1000, vh);
+  drawBeacon(L, s, now);
+
+  (L.lights || []).forEach(([x, y, w], i) => {
+    if (s.lt[i]) { rr(x * T, y * T, w * T, 9, 3, '#ffe3a1'); glow(x * T + w * T / 2, y * T + 4, 60, '#ffc25c', 0.3); } else {
+      g.strokeStyle = '#ffe3a180'; g.lineWidth = 2; g.setLineDash([5, 6]);
+      g.strokeRect(x * T + 2, y * T + 1, w * T - 4, 7); g.setLineDash([]);
+    }
+  });
+  (L.plates || []).forEach((p, i) => {
+    const h = s.pl[i] ? 3 : 8;
+    rr(p.x * T + 3, p.y * T - h, p.w * T - 6, h + 2, 3, s.pl[i] ? '#ffc25c' : '#d0705c');
+  });
+  (L.gates || []).forEach((d, i) => {
+    const h = s.g[i] ? 10 : d.h * T;
+    const y = s.g[i] && d.y + d.h < 22 && d.h <= 3 ? (d.y + d.h) * T - h : d.y * T; // az alacsony kapu lesüllyed
+    rr(d.x * T, y, d.w * T, h, 3, '#d0705c');
+    g.fillStyle = '#9c4a42';
+    for (let k = 12; k < h - 6; k += 20) g.fillRect(d.x * T + 5, y + k, d.w * T - 10, 5);
+  });
+  (L.lifts || []).forEach((l, i) => {
+    const [y, load, need] = s.l[i];
+    rr(l.x * T + 1, y, l.w * T - 2, T, 5, '#5f8f95');
+    g.fillStyle = '#8fc0bd'; g.fillRect(l.x * T + 5, y, l.w * T - 10, 4);
+    text(`${load}/${need}`, (l.x + l.w / 2) * T, y + 24, 19, load >= need ? '#ffe3a1' : '#f3ead8');
+  });
+  s.b.forEach(([x, y, n, need], i) => {
+    const w = L.blocks[i].w * T, h = L.blocks[i].h * T;
+    rr(x, y, w, h, 6, '#a9714b');
+    g.strokeStyle = '#6f4631'; g.lineWidth = 4; g.strokeRect(x + 7, y + 7, w - 14, h - 14);
+    text(`${n}/${need}`, x + w / 2, y + h / 2 + 8, 22, n >= need ? '#ffe3a1' : '#f3ead8');
+  });
+  for (const [x, y, w, h] of L.solids) {
+    const bottom = y + h >= 22 ? Math.max(h * T, vh - y * T) : h * T;
+    g.fillStyle = '#17303d'; g.fillRect(x * T, y * T, w * T, bottom);
+    if (y > 0) { g.fillStyle = '#5d9a86'; g.fillRect(x * T, y * T, w * T, 6); }
+  }
+  for (const p of s.p) drawPlayer(p, room.members.find((m) => m.id === p[0]), now, room.mine.includes(p[0]));
+  for (const e of s.e) if (!e[2]) drawEmber(e[0], e[1] + (e[3] ? 0 : Math.sin(now / 350) * 3), now);
+  for (const [x, y, w, h] of L.water || []) {
+    g.fillStyle = '#5fa9b8b8';
+    g.beginPath(); g.moveTo(x * T, vh);
+    for (let k = 0; k <= w * T; k += 8) g.lineTo(x * T + k, y * T + Math.sin(k / 22 + now / 420) * 3);
+    g.lineTo((x + w) * T, Math.max(vh, (y + h) * T)); g.fill();
+  }
+  g.restore();
+  if (winAt) text(levelIdx + 1 < LEVELS.length ? 'Ég a torony! Jön a következő.' : 'Ég az utolsó torony is!', vw / 2, vh * 0.42, 52, '#ffe3a1');
+  else if (s.p.length < 2) text('Várunk még egy játékosra', vw / 2, vh * 0.42, 34);
+}
+
+// A főképernyő háttere: alvó torony és néhány lámpás.
+const DEMO = { bc: [0, 0], e: [[0, 0, 0], [0, 0, 0]], p: [], w: 0 };
+function drawTitle(now, vw, vh) {
+  camX = 0;
+  backdrop(vw, vh, now, 0);
+  const gy = vh - 96, x0 = Math.max(vw * 0.66, 420);
+  g.fillStyle = '#17303d'; g.fillRect(0, gy, vw, 96);
+  g.fillStyle = '#5d9a86'; g.fillRect(0, gy, vw, 6);
+  drawBeacon({ beacon: [(x0 + 170) / T, gy / T] }, DEMO, now);
+  const n = room ? room.members.length : 4;
+  for (let i = 0; i < n; i++) {
+    const m = room?.members[i];
+    const hop = Math.max(0, Math.sin(now / 260 + i * 1.7)) * 5;
+    const stacked = !room && i === 3;
+    drawPlayer([i + 1, x0 - (stacked ? 1 : i) * 42, gy - PH - (stacked ? PH + 5 : hop), 1, 1, 0], m || { color: i, name: '' }, now, false);
+  }
+}
+
+function frame() {
+  const now = performance.now(), dpr = Math.min(2, devicePixelRatio || 1);
+  const W = Math.round(innerWidth * dpr), H = Math.round(innerHeight * dpr);
+  if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+  const scale = Math.max(H / 704 * 0.5, Math.min(W / 1000, H / 704));
+  const vw = W / scale, vh = H / scale;
+  g.setTransform(scale, 0, 0, scale, 0, 0);
+  const s = room?.playing && levelIdx >= 0 ? sample(now) : null;
+  if (s) drawWorld(s, now, vw, vh); else drawTitle(now, vw, vh);
+  requestAnimationFrame(frame);
+}
+showUI();
+frame();
