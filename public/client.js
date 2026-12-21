@@ -133,7 +133,7 @@ $('restart').onclick = (e) => { send({ t: 'restart' }); e.target.blur(); };
 $('toLobby').onclick = () => send({ t: 'lobby' });
 $('leave').onclick = () => { send({ t: 'leave' }); room = null; history.replaceState(null, '', '/'); showUI(); };
 $('copy').onclick = async () => {
-  const link = `${location.origin}/?szoba=${room.code}`;
+  const link = `${room.share || location.origin}/?szoba=${room.code}`;
   try { await navigator.clipboard.writeText(link); toast('Kimásoltam a linket.'); } catch { toast(link, 12000); }
 };
 

@@ -32,7 +32,13 @@ Mobilon érintőgombok jelennek meg.
 - `server.js` – helyi Node-szerver, `worker.js` + `wrangler.jsonc` – ugyanez Cloudflare-en
 - `public/` – kliens (canvas, külső könyvtár nélkül)
 
-## Kitétel az internetre (Cloudflare)
+## Játék barátokkal, tunnelen keresztül (Windows)
+
+Kattints duplán az **`Inditas.bat`** fájlra (máshol: `npm run share`). Letölti a frissítéseket, elindítja
+a játékot, és ad egy ideiglenes, megosztható `trycloudflare.com` linket. A játék a te gépeden fut, ezért
+az ablaknak nyitva kell maradnia, és **a link minden indításnál más**.
+
+## Állandó cím (Cloudflare Workers)
 
 A Cloudflare irányítópultján: Workers → új alkalmazás → GitHub-repó importálása, build parancs üresen,
 deploy parancs `npx wrangler deploy`. Parancssorból (Node 22.19+): `npm run deploy`, első alkalommal

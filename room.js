@@ -32,6 +32,8 @@ export class Conn {
 }
 
 export class Room {
+  static shareUrl = ''; // a tunnel címe, ha a házigazda localhoston játszik
+
   constructor(code, onEmpty = () => {}) {
     this.onEmpty = onEmpty;
     this.code = code;
@@ -85,7 +87,7 @@ export class Room {
     for (const ws of this.sockets()) {
       if (!ws.open) continue;
       ws.send(JSON.stringify({
-        t: 'room', code: this.code, level: this.level, playing: !!this.world,
+        t: 'room', code: this.code, share: Room.shareUrl, level: this.level, playing: !!this.world,
         host: this.host === ws, mine: ws.ids, max: MAX_PLAYERS, min: MIN_PLAYERS,
         members: this.members.map(({ id, name, color }) => ({ id, name, color })),
       }));

@@ -32,6 +32,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+Room.shareUrl = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
 const rooms = new Map();
 const hub = {
   create() {
