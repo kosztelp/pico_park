@@ -1,5 +1,6 @@
 // Balra–jobbra irányító érintőképernyőre: kör alakú joystick vagy két nyíl.
 import { LEFT, RIGHT } from './shared/sim.js';
+import { boxOf, pointOf } from './view.js';
 
 const KEY = 'pislak-iranyito', DEAD = 0.2; // holtsáv a sugár arányában
 const read = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
@@ -25,10 +26,10 @@ export function stick(el, onDir, { float = false, toggle } = {}) {
   };
   function move(e) {
     if (e.pointerId !== id) return;
-    const box = el.getBoundingClientRect();
-    if (arrows) { set(e.clientX < box.x + box.width / 2 ? LEFT : RIGHT); return; }
+    const box = boxOf(el), p = pointOf(e);
+    if (arrows) { set(p.x < box.x + box.width / 2 ? LEFT : RIGHT); return; }
     const r = base.offsetWidth / 2;
-    let dx = e.clientX - cx, dy = e.clientY - cy;
+    let dx = p.x - cx, dy = p.y - cy;
     if (float && Math.abs(dx) > r) { cx += dx - Math.sign(dx) * r; dx = Math.sign(dx) * r; } // a kör követi az ujjat, így gyors a visszafordulás
     const k = Math.min(1, r / (Math.hypot(dx, dy) || 1));
     base.style.translate = `${cx - box.x - box.width / 2}px ${cy - box.y - box.height / 2}px`;
@@ -46,9 +47,9 @@ export function stick(el, onDir, { float = false, toggle } = {}) {
     if (id !== null) return;
     id = e.pointerId;
     el.setPointerCapture(id);
-    const box = el.getBoundingClientRect();
-    cx = float ? e.clientX : box.x + box.width / 2;
-    cy = float ? e.clientY : box.y + box.height / 2;
+    const box = boxOf(el), p = pointOf(e);
+    cx = float ? p.x : box.x + box.width / 2;
+    cy = float ? p.y : box.y + box.height / 2;
     move(e);
   });
   el.addEventListener('pointermove', move);

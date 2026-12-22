@@ -2,7 +2,7 @@
 @font-face{font-family:Baloo;font-weight:800;src:url(fonts/baloo-2-latin-800-normal.woff2);font-display:swap}
 @font-face{font-family:Baloo;font-weight:500;src:url(fonts/baloo-2-latin-ext-500-normal.woff2);unicode-range:U+0100-02BA;font-display:swap}
 @font-face{font-family:Baloo;font-weight:800;src:url(fonts/baloo-2-latin-ext-800-normal.woff2);unicode-range:U+0100-02BA;font-display:swap}
-:root{--night:#14283a;--line:#4d7382;--text:#f3ead8;--dim:#b9cbcb;--ember:#ffc25c}
+:root{--night:#14283a;--line:#4d7382;--text:#f3ead8;--dim:#b9cbcb;--ember:#ffc25c;--st:env(safe-area-inset-top);--sr:env(safe-area-inset-right);--sb:env(safe-area-inset-bottom);--sl:env(safe-area-inset-left)}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--night);color:var(--text);font:500 18px/1.4 Baloo,system-ui,sans-serif}
@@ -36,7 +36,7 @@ button.quiet{background:none;border-color:transparent;color:var(--dim);align-sel
 #hudBtns button{min-height:38px;padding:2px 12px;font-size:15px;background:#14283ac0;white-space:nowrap}
 .icon{display:grid;place-items:center}button.icon svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.5}.icon .out,.icon.isFull .in{display:none}.icon.isFull .out{display:inline}
 #toast{z-index:8;position:fixed;left:50%;bottom:9vh;transform:translateX(-50%);background:var(--text);color:#1d2f3d;padding:10px 20px;border-radius:10px;width:max-content;max-width:min(90vw,620px);pointer-events:none;text-align:center}
-#touch{position:fixed;inset:auto max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));display:flex;justify-content:space-between;align-items:flex-end;pointer-events:none}
+#touch{position:fixed;inset:auto max(14px,var(--sr)) max(14px,var(--sb)) max(14px,var(--sl));display:flex;justify-content:space-between;align-items:flex-end;pointer-events:none}
 #touch div{display:flex;gap:10px;align-items:flex-end}
 #touch button{pointer-events:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;width:72px;height:72px;padding:0;background:#14283aa0;border:2px solid var(--line);border-radius:18px;touch-action:none}
 #touch svg{width:32px;height:32px;fill:var(--text)}
@@ -57,7 +57,7 @@ button.quiet{background:none;border-color:transparent;color:var(--dim);align-sel
 #rotate svg{width:110px;height:110px;fill:none;stroke:var(--text);stroke-width:3;animation:turn 2.4s ease-in-out infinite}
 @keyframes turn{0%,20%{transform:rotate(0)}60%,100%{transform:rotate(-90deg)}}
 @media(prefers-reduced-motion:reduce){#rotate svg{animation:none;transform:rotate(-90deg)}}
-@media(pointer:coarse) and (orientation:portrait){body.playing:not(.pad) #rotate{display:flex}}
+@media(pointer:coarse) and (orientation:portrait){html:not(.turned) body.playing:not(.pad) #rotate{display:flex}}
 #touch .on{background:#4d7382d0!important}
 #soloList h3{margin:12px 0 6px;font-size:20px;font-weight:800}
 #soloList div{display:grid;gap:6px}
@@ -86,7 +86,7 @@ canvas.qr{position:static;inset:auto;width:132px;height:132px;flex:none;border-r
 #tools button{display:grid;justify-items:center;gap:2px;padding:10px 4px;border-color:transparent;background:none;color:var(--dim);font-size:16px;line-height:1.2}
 #tools button:hover{background:#1f3b4e;color:var(--text)}#tools .ic{width:28px;height:28px}
 .head{display:flex;align-items:center;gap:14px}.head .back{flex:none;width:46px;min-height:46px;padding:0;display:grid;place-items:center;margin-left:-6px}
-#menuFull{position:fixed;z-index:2;top:max(14px,env(safe-area-inset-top));right:max(14px,env(safe-area-inset-right));width:46px;min-height:46px;padding:0;background:#14283ac0}#menuFull.away{display:none}
+#menuFull{position:fixed;z-index:2;top:max(14px,var(--st));right:max(14px,var(--sr));width:46px;min-height:46px;padding:0;background:#14283ac0}#menuFull.away{display:none}
 #online h2,#help h2,#soloMenu h2,#shop h2{font-size:46px;letter-spacing:0}#online,#shop{justify-content:safe center}
 .roleLabel{color:var(--dim);font-size:16px;margin-top:8px}.roles{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 .roles button{display:grid;justify-items:center;gap:2px;padding:8px 2px;font-size:15px;line-height:1.15}.roles [aria-pressed=true]{border-color:var(--ember);color:var(--ember)}
@@ -103,24 +103,24 @@ body,#touch{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none
 input{user-select:text;-webkit-user-select:text}
 html{overscroll-behavior:none}body{touch-action:manipulation}canvas{touch-action:none}
 @media(pointer:coarse){.keys,.kb,#second{display:none}.touchKeys{display:block}}
-@media(max-width:700px){#hud{flex-direction:column;gap:6px}#hudText{font-size:15px}#hudText strong{font-size:20px}h1{font-size:68px}.screen{padding-inline:24px}}
-@media(max-width:480px){#hudBtns{flex-wrap:wrap}#touch div{gap:7px}#touch button{width:66px}#touch button[data-a],#touch button[data-a]:not(.big){width:46px;height:54px}#touch #trick.big{width:68px}}
-@media(max-height:480px){#home h1{font-size:44px}#home{gap:6px;padding-block:12px}#home .lead{display:none}#modes{gap:7px;margin-top:0}#modes button{min-height:62px;padding:4px 14px}#modes strong{font-size:21px}#modes small{font-size:15px}.who svg{width:29px;height:33px}#tools button{padding:4px;min-height:44px}#tools .ic{width:24px;height:24px}#menuFull{top:10px}#hud{flex-direction:row!important;padding:8px max(14px,env(safe-area-inset-right)) 0 max(14px,env(safe-area-inset-left))}#hudText{max-width:46vw}#hudText{font-size:14px;line-height:1.2}#hudText strong{font-size:18px}.screen{justify-content:flex-start!important}}
+@media(max-width:700px){:where(html:not(.turned)) #hud{flex-direction:column;gap:6px}:where(html:not(.turned)) #hudText{font-size:15px}:where(html:not(.turned)) #hudText strong{font-size:20px}:where(html:not(.turned)) h1{font-size:68px}:where(html:not(.turned)) .screen{padding-inline:24px}}
+@media(max-width:480px){:where(html:not(.turned)) #hudBtns{flex-wrap:wrap}:where(html:not(.turned)) #touch div{gap:7px}:where(html:not(.turned)) #touch button{width:66px}:where(html:not(.turned)) #touch button[data-a],:where(html:not(.turned)) #touch button[data-a]:not(.big){width:46px;height:54px}:where(html:not(.turned)) #touch #trick.big{width:68px}}
+@media(max-height:480px){#home h1{font-size:44px}#home{gap:6px;padding-block:12px}#home .lead{display:none}#modes{gap:7px;margin-top:0}#modes button{min-height:62px;padding:4px 14px}#modes strong{font-size:21px}#modes small{font-size:15px}.who svg{width:29px;height:33px}#tools button{padding:4px;min-height:44px}#tools .ic{width:24px;height:24px}#menuFull{top:10px}#hud{flex-direction:row!important;padding:8px max(14px,var(--sr)) 0 max(14px,var(--sl))}#hudText{max-width:46vw}#hudText{font-size:14px;line-height:1.2}#hudText strong{font-size:18px}.screen{justify-content:flex-start!important}}
 #shop h3,#edSettings h3{margin:10px 0 0;font-size:20px;font-weight:800}
 #shopList{list-style:none;margin:0;padding:0;display:grid;gap:18px}#shopList li{display:grid;gap:6px}#shopList li>div:first-child{display:flex;justify-content:space-between;align-items:center}
 #shopList small,#shopGift small{color:var(--dim);font-size:16px}#shopList .row{flex-wrap:wrap;gap:6px}#shopList button{min-height:42px;padding:4px 12px;font-size:16px}#shopList .quiet{padding:4px 6px}
 #shopGift{display:grid;gap:8px;padding:16px;border:2px solid var(--ember);border-radius:14px}#shopGift strong{font-size:28px;line-height:1.1;font-weight:800;color:var(--ember)}
 #edit{position:fixed;inset:0;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between}
 #edTop,#edBottom,#edSettings{pointer-events:auto;background:#14283af0}
-#edTop{display:flex;gap:6px;align-items:center;overflow-x:auto;padding:8px max(10px,env(safe-area-inset-right)) 8px max(10px,env(safe-area-inset-left))}
+#edTop{display:flex;gap:6px;align-items:center;overflow-x:auto;padding:8px max(10px,var(--sr)) 8px max(10px,var(--sl))}
 #edTop button,#edTop input{min-height:42px;padding:2px 12px;font-size:16px;flex:none}#edName{width:190px}#edTop svg{width:22px;height:22px;display:block;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 #edTabs{display:flex;gap:4px;flex:none;margin-right:auto}#edTabs button{min-width:42px;padding:0}
 #edit [aria-pressed=true]{border-color:var(--ember);color:var(--ember)}
 #edSettings{position:absolute;right:0;top:58px;bottom:0;width:min(330px,100%);padding:12px 20px 24px;overflow:auto;display:flex;flex-direction:column;gap:8px;z-index:1}
 #edSettings .check{display:flex;gap:10px;align-items:center;color:var(--text);min-height:40px}#edSettings .check input{width:22px;height:22px;min-height:0;accent-color:var(--ember)}
 #edSettings .row{align-items:center}#edSettings .row span{flex:1}#edWidth{min-width:2ch;text-align:center}#edSettings .row button{font-size:16px}
-#edBottom{padding:4px 0 max(8px,env(safe-area-inset-bottom))}#edHelp{padding:0 14px 4px;color:var(--dim);font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#edTiles{display:flex;gap:6px;overflow-x:auto;padding:0 max(10px,env(safe-area-inset-right)) 4px max(10px,env(safe-area-inset-left))}
+#edBottom{padding:4px 0 max(8px,var(--sb))}#edHelp{padding:0 14px 4px;color:var(--dim);font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#edTiles{display:flex;gap:6px;overflow-x:auto;padding:0 max(10px,var(--sr)) 4px max(10px,var(--sl))}
 #edTiles button{flex:none;width:84px;height:80px;padding:4px 2px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;font-size:13px;line-height:1.05;overflow:hidden}
 #edTiles .tile{position:static;inset:auto;width:44px;height:44px;border-radius:7px}#edTiles .glyph{width:44px;height:44px;display:grid;place-items:center}#edTiles .glyph svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 @media(max-height:480px){#edTop{padding-block:4px}#edTop button,#edTop input{min-height:38px}#edTiles button{height:62px;width:74px;font-size:12px}#edTiles .tile,#edTiles .glyph{width:32px;height:32px}#edHelp{font-size:13px;padding-bottom:2px}#edSettings{top:46px}}
@@ -133,3 +133,9 @@ body.pad #touch button[data-k]{width:104px;height:104px}body.pad #touch #trick{w
 @media(max-height:480px){#pause>div{gap:7px;padding:14px 20px}#pause h2{font-size:32px}#pause button{min-height:42px;padding-block:3px}}
 .paired .roles,.paired .roleLabel,.paired .roleHelp,.paired #wayNew{display:none}
 #bootError{position:fixed;inset:auto 0 0;z-index:10;padding:16px 20px;background:var(--text);color:#1d2f3d;text-align:center}
+/* A játék maga fordul el, ahol a telefon nem engedi (view.js): a kép bal széle a telefon teteje. */
+.turned{--st:env(safe-area-inset-right);--sr:env(safe-area-inset-bottom);--sb:env(safe-area-inset-left);--sl:env(safe-area-inset-top)}
+.turned body{position:fixed;inset:0 auto auto 0;width:100vh;width:100dvh;height:100vw;transform-origin:0 0;transform:translateX(100vw) rotate(90deg)}
+.turned #hud{padding:8px max(14px,var(--sr)) 0 max(14px,var(--sl))}.turned #hudText{max-width:46vh;font-size:14px;line-height:1.2}.turned #hudText strong{font-size:18px}
+.turned #toast{bottom:9vw;max-width:min(90vh,620px)}
+.turned #pause>div{gap:7px;padding:14px 20px}.turned #pause h2{font-size:32px}.turned #pause button{min-height:42px;padding-block:3px}

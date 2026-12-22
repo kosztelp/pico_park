@@ -1,4 +1,4 @@
-import { fullButtons, toggleFull, turnButton } from './view.js';
+import { fullButtons, mustTurn, toggleFull, turnButton, turned, updateTurn } from './view.js';
 import { LEVELS, WORLDS, buildLevel } from './shared/levels.js';
 import { World, T, TICK_MS, PW, PH, LEFT, RIGHT, JUMP, SMALL } from './shared/sim.js';
 import { SOLO_LEVELS, SOLO_WORLDS, SoloWorld, TRICK } from './shared/solo.js';
@@ -171,7 +171,6 @@ function setChapter(c) {
 }
 
 const coarse = matchMedia('(pointer: coarse)');
-const upright = matchMedia('(pointer: coarse) and (orientation: portrait)');
 const trickHelp = () => {
   const m = level.sections[chapter].mode;
   return m === 'twin' ? '' : ` (${coarse.matches ? '✦ gomb' : 'E'})`;
@@ -253,7 +252,7 @@ function leaveLocal(time = 0) {
 }
 function localFrame(now) {
   // Álló telefonon az elforgatásra várunk, addig áll a játék.
-  const dt = document.hidden || upright.matches || room.paused ? 0 : Math.min(100, now - solo.last);
+  const dt = document.hidden || mustTurn() || room.paused ? 0 : Math.min(100, now - solo.last);
   solo.last = now;
   solo.acc += dt;
   while (solo.acc >= TICK_MS) {
@@ -463,7 +462,7 @@ async function keepAwake() {
 document.addEventListener('visibilitychange', keepAwake);
 
 turnButton($('turn'));
-fullButtons(document.querySelectorAll('.fullBtn'), () => toast('Ez a böngésző nem tud teljes képernyőt. Nyomd meg a Megosztás gombot, válaszd a „Főképernyőhöz adás” pontot, és onnan indítsd a játékot.', 12000));
+fullButtons(document.querySelectorAll('.fullBtn'), () => toast('Ez a böngésző nem tud teljes képernyőt. Nyomd meg a Megosztás gombot (újabb iPhone-on lehet, hogy a ••• mögött van), válaszd a „Főképernyőhöz adás” pontot, és onnan indítsd a játékot.', 12000));
 // Kattintás után ne maradjon a gombon a fókusz, különben a szóköz ugrás helyett újra megnyomná.
 $('hudBtns').addEventListener('click', (e) => { if (e.detail) document.activeElement?.blur(); });
 addEventListener('keydown', (e) => {
@@ -1494,7 +1493,9 @@ let zoom = 0;
 function frame() {
   controllers.poll();
   const now = performance.now(), dpr = Math.min(2, devicePixelRatio || 1);
-  const W = Math.round(innerWidth * dpr), H = Math.round(innerHeight * dpr);
+  updateTurn(!!room?.playing && !isPad() && !workshop.open);
+  const [w, h] = turned() ? [innerHeight, innerWidth] : [innerWidth, innerHeight];
+  const W = Math.round(w * dpr), H = Math.round(h * dpr);
   if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
   if (workshop.open) { workshop.frame(now, W, H, dpr); requestAnimationFrame(frame); return; }
   // Telefonon közelebb megyünk, hogy ne legyen minden apró.

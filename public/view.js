@@ -17,14 +17,36 @@ export async function toggleFull() {
   } catch { /* gépen nincs mit elforgatni, vagy nem engedi a böngésző */ }
 }
 
-// Álló telefonon egy érintéssel teljes képernyő fekvő helyzetben, akkor is, ha a telefonon tiltva van az elforgatás.
+// Ahol a böngésző nem fordítható el (iPhone), a játék maga rajzolja magát 90 fokkal elfordítva.
+// Csak álló képernyőn él: ha a telefon mégis átfordul, magától kikapcsol.
+const upright = matchMedia('(pointer: coarse) and (orientation: portrait)');
+const KEY = 'pislak-elforgatva';
+let wish = false;
+try { wish = localStorage.getItem(KEY) === '1'; } catch { /* privát mód */ }
+export const turned = () => root.classList.contains('turned');
+export const updateTurn = (active = true) => root.classList.toggle('turned', wish && active && upright.matches);
+export const mustTurn = () => upright.matches && !turned();
+// Érintés helye és elem doboza a játék saját (elfordított) irányai szerint.
+export const pointOf = (e) => (turned() ? { x: e.clientY, y: innerWidth - e.clientX } : { x: e.clientX, y: e.clientY });
+export function boxOf(el) {
+  const { x, y, width, height } = el.getBoundingClientRect();
+  return turned() ? { x: y, y: innerWidth - x - width, width: height, height: width } : { x, y, width, height };
+}
+
+// Álló telefonon egy érintéssel fekvő kép, akkor is, ha a telefonon tiltva van az elforgatás.
 export function turnButton(b) {
-  b.hidden = already || !can || !screen.orientation?.lock;
+  const lockable = !already && can && screen.orientation?.lock;
+  if (!lockable) b.textContent = 'Játék elforgatva';
   b.onclick = async () => {
     try {
+      if (!lockable) throw 0;
       if (!isFull()) await enter.call(root);
       await screen.orientation.lock('landscape');
-    } catch { /* marad a kézi elforgatás */ }
+    } catch {
+      wish = true;
+      try { localStorage.setItem(KEY, '1'); } catch { /* privát mód */ }
+      updateTurn();
+    }
   };
 }
 

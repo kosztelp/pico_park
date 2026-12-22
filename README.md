@@ -44,7 +44,7 @@ A jobb felső ikon, a P billentyű vagy a kontroller Start gombja. Szobában min
 
 ## Teljes képernyő
 
-A teljes képernyő ikonja a menük jobb felső sarkában és játék közben is ott van, gépen az F billentyű is ezt kapcsolja. Ha a böngésző nem tudja (iPhone), a játékot a főképernyőre kell tenni (Megosztás → Főképernyőhöz adás), és onnan indítani.
+A teljes képernyő ikonja a menük jobb felső sarkában és játék közben is ott van, gépen az F billentyű is ezt kapcsolja. Ha a böngésző nem tudja (iPhone), a játékot a főképernyőre kell tenni (Megosztás → Főképernyőhöz adás), és onnan indítani. Álló telefonon a „Játék elforgatva” gomb a képet fordítja el, így bekapcsolt elforgatászárral is lehet játszani.
 
 ## Telefonon
 
