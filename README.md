@@ -26,7 +26,7 @@ Ha a két játékos túl messze kerül egymástól, a képernyő kettéválik.
 
 ## GitHubról, telepítés nélkül
 
-<https://kosztelp.github.io/pico_parn/> – egyedül vagy ketten egy gépen. A játék ilyenkor teljesen a böngészőben fut.
+<https://kosztelp.github.io/pico_park/> – egyedül vagy ketten egy gépen. A játék ilyenkor teljesen a böngészőben fut.
 Bekapcsolása: Settings → Pages → Deploy from a branch → az ág és a `/ (root)` mappa. Szobák itt nincsenek; ahhoz, hogy
 más gépről is játsszanak veled, az `Inditas.bat` kell (lásd lent).
 

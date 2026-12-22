@@ -300,7 +300,7 @@ $('duo').onclick = () => { audio(); openMenu(true); };
 
 // ---------- kontrollerek ----------
 // A telefon ide lép be; localhostról a telefon nem érné el ezt a gépet, ezért ott a GitHubos oldal a cél.
-const PAGES = 'https://kosztelp.github.io/pico_parn/public/';
+const PAGES = 'https://kosztelp.github.io/pico_park/public/';
 const isLocal = (host) => /^(localhost|127\.|\[::1\])/.test(host);
 let ctrlFrom = null;
 document.querySelectorAll('.openCtrl').forEach((b) => { b.onclick = () => {
