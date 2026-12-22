@@ -81,3 +81,4 @@ html{overscroll-behavior:none}body{touch-action:manipulation}canvas{touch-action
 @media(max-width:700px){#hud{flex-direction:column;gap:6px}#hudText{font-size:15px}#hudText strong{font-size:20px}h1{font-size:68px}.screen{padding-inline:24px}}
 @media(max-width:480px){#hudBtns{flex-wrap:wrap}#touch div{gap:7px}#touch button{width:66px}#touch button[data-a],#touch button[data-a]:not(.big){width:46px;height:54px}#touch #trick.big{width:68px}}
 @media(max-height:480px){#home h1{font-size:52px}#hud{flex-direction:row!important;padding:8px max(14px,env(safe-area-inset-right)) 0 max(14px,env(safe-area-inset-left))}#hudText{max-width:46vw}#hudText{font-size:14px;line-height:1.2}#hudText strong{font-size:18px}.screen{justify-content:flex-start!important}}
+#bootError{position:fixed;inset:auto 0 0;z-index:10;padding:16px 20px;background:var(--text);color:#1d2f3d;text-align:center}

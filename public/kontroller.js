@@ -70,3 +70,5 @@ for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) {
 document.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('pointerdown', (e) => { e.preventDefault(); navigator.vibrate?.(8); send({ a: b.dataset.a }); }));
 document.querySelectorAll('[data-slot]').forEach((b) => { b.onclick = () => send({ slot: +b.dataset.slot }); });
 addEventListener('contextmenu', (e) => e.preventDefault());
+window.started = true;
+try { sessionStorage.removeItem('pislak-ujra'); } catch { /* nincs tárhely */ }

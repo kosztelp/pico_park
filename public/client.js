@@ -871,3 +871,5 @@ function frame() {
 }
 showUI();
 frame();
+window.started = true;
+try { sessionStorage.removeItem('pislak-ujra'); } catch { /* nincs tárhely */ }

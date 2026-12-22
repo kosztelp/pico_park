@@ -10,6 +10,7 @@
     "share": "node scripts/start-all.js",
     "dev": "node --watch server.js",
     "deploy": "npx --yes wrangler@4 deploy",
+    "version": "node scripts/version.js",
     "test": "node --test test/*.test.js"
   },
   "engines": { "node": ">=20" },
