@@ -40,7 +40,7 @@ A telefon közvetlenül (WebRTC) küldi a gombokat, a két eszköz a PeerJS ingy
 
 ## Teljes képernyő
 
-A „Teljes képernyő” gomb a menükben és játék közben is ott van, gépen az F billentyű is ezt kapcsolja. Ha a böngésző nem tudja (iPhone), a játékot a főképernyőre kell tenni (Megosztás → Főképernyőhöz adás), és onnan indítani.
+A teljes képernyő ikonja a menük jobb felső sarkában és játék közben is ott van, gépen az F billentyű is ezt kapcsolja. Ha a böngésző nem tudja (iPhone), a játékot a főképernyőre kell tenni (Megosztás → Főképernyőhöz adás), és onnan indítani.
 
 ## Telefonon
 

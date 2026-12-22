@@ -11,12 +11,12 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <title>Pislák</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='6' y='9' width='20' height='19' rx='7' fill='%23ffc25c'/%3E%3Cpath d='M9 9h14l-3-5h-8z' fill='%23233a4d'/%3E%3Ccircle cx='13' cy='19' r='2' fill='%23233a4d'/%3E%3Ccircle cx='20' cy='19' r='2' fill='%23233a4d'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=741100659a">
+<link rel="stylesheet" href="style.css?v=9441844908">
 <script>
 // Letöltött fájlként megnyitva a böngésző letiltja a kódot: átmegyünk az online játékra.
 if (location.protocol === 'file:') location.replace('https://kosztelp.github.io/pico_park/public/');
 </script>
-<script type="importmap">{"imports":{"./client.js":"./client.js?v=741100659a","./kontroller.js":"./kontroller.js?v=741100659a","./controllers.js":"./controllers.js?v=741100659a","./view.js":"./view.js?v=741100659a","./qr.js":"./qr.js?v=741100659a","./stick.js":"./stick.js?v=741100659a","./shared/sim.js":"./shared/sim.js?v=741100659a","./shared/maps.js":"./shared/maps.js?v=741100659a","./shared/levels.js":"./shared/levels.js?v=741100659a","./shared/solo.js":"./shared/solo.js?v=741100659a","./shared/score.js":"./shared/score.js?v=741100659a","./shared/custom.js":"./shared/custom.js?v=741100659a","./shared/room.js":"./shared/room.js?v=741100659a","./editor.js":"./editor.js?v=741100659a","./net.js":"./net.js?v=741100659a"}}</script>
+<script type="importmap">{"imports":{"./client.js":"./client.js?v=9441844908","./kontroller.js":"./kontroller.js?v=9441844908","./controllers.js":"./controllers.js?v=9441844908","./view.js":"./view.js?v=9441844908","./qr.js":"./qr.js?v=9441844908","./stick.js":"./stick.js?v=9441844908","./shared/sim.js":"./shared/sim.js?v=9441844908","./shared/maps.js":"./shared/maps.js?v=9441844908","./shared/levels.js":"./shared/levels.js?v=9441844908","./shared/solo.js":"./shared/solo.js?v=9441844908","./shared/score.js":"./shared/score.js?v=9441844908","./shared/custom.js":"./shared/custom.js?v=9441844908","./shared/room.js":"./shared/room.js?v=9441844908","./editor.js":"./editor.js?v=9441844908","./net.js":"./net.js?v=9441844908"}}</script>
 <script>
 // Ha indulás közben hiba van: egyszer mindent frissen letöltünk, és újratöltjük a lapot. Ha így sem megy, kiírjuk.
 addEventListener('error', async (e) => {
@@ -43,24 +43,73 @@ addEventListener('error', async (e) => {
 <body>
 <canvas id="c" aria-label="Játéktér"></canvas>
 
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-lamp" viewBox="0 0 26 30"><path fill="#0d1b27" d="M4 24h7v6H4zM15 24h7v6h-7z"/><rect y="6" width="26" height="21" rx="8" fill="currentColor"/><rect x="3" y="9" width="20" height="7" rx="3.5" fill="#fff6"/><path fill="#0d1b27" d="M1 8l6-8h12l6 8zM10.5 16H14v7h-3.5zM20 16h3.5v7H20z"/></symbol>
+  <symbol id="i-build" viewBox="0 0 24 24"><path d="M3 21h18M3 21v-6h6v6M9 21v-6h6v6M14 9l6-6 2 2-6 6-3 1z"/></symbol>
+  <symbol id="i-pad" viewBox="0 0 24 24"><path d="M7 7h10a5 5 0 0 1 5 5l-1 5a2.5 2.5 0 0 1-4.5 1L15 16H9l-1.5 2A2.5 2.5 0 0 1 3 17l-1-5a5 5 0 0 1 5-5zM8 9.5v4M6 11.5h4M15.5 10v.01M17.5 13v.01"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.300c-.7.4-1 .8-1 1.700M12 16.700v.01"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 12H5M11 5l-7 7 7 7"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-1.5 1.5M14 10a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l1.5-1.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+</svg>
+<button class="fullBtn icon" id="menuFull" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="in" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="out" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg></button>
+
 <section id="home" class="screen">
   <h1>Pislák</h1>
-  <p class="lead">Kialudt a világítótorony. Vigyétek vissza bele a parazsat, együtt.</p>
-  <button class="primary" id="solo" type="button">Egyedül játszom</button>
-  <button class="primary" id="duo" type="button">Ketten, ezen a gépen</button>
-  <button id="workshop" type="button">Pályaszerkesztő</button>
-  <button class="openCtrl" type="button">Telefon vagy kontroller csatlakoztatása</button>
-  <button class="fullBtn" type="button">Teljes képernyő</button>
+  <p class="lead">Kialudt a világítótorony. Vigyétek vissza bele a parazsat.</p>
+  <div id="modes">
+    <button id="solo" type="button"><span class="who"><svg class="c0" aria-hidden="true"><use href="#i-lamp"/></svg></span><span><strong>Egyedül</strong><small>40 pálya, külön trükkökkel</small></span></button>
+    <button id="duo" type="button"><span class="who"><svg class="c0" aria-hidden="true"><use href="#i-lamp"/></svg><svg class="c1" aria-hidden="true"><use href="#i-lamp"/></svg></span><span><strong>Ketten</strong><small>Ezen az egy gépen</small></span></button>
+    <button id="friends" type="button"><span class="who"><svg class="c0" aria-hidden="true"><use href="#i-lamp"/></svg><svg class="wave" viewBox="0 0 16 24" aria-hidden="true"><path d="M2 8a6 6 0 0 1 0 8M6 5a10 10 0 0 1 0 14M10 2a14 14 0 0 1 0 20"/></svg><svg class="c2" aria-hidden="true"><use href="#i-lamp"/></svg></span><span><strong>Barátokkal</strong><small>Online, mindenki a saját gépén</small></span></button>
+  </div>
+  <div id="tools">
+    <button id="workshop" type="button"><svg class="ic" aria-hidden="true"><use href="#i-build"/></svg>Szerkesztő</button>
+    <button class="openCtrl" type="button"><svg class="ic" aria-hidden="true"><use href="#i-pad"/></svg>Kontroller</button>
+    <button id="openHelp" type="button"><svg class="ic" aria-hidden="true"><use href="#i-help"/></svg>Így játssz</button>
+  </div>
+</section>
+
+<section id="online" class="screen" hidden>
+  <div class="head"><button class="back" id="onlineBack" type="button" aria-label="Vissza" title="Vissza"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg></button><h2>Barátokkal</h2></div>
+  <p class="lead" id="onlineLead"></p>
   <form id="homeForm">
     <label for="name">Neved</label>
     <input id="name" maxlength="12" autocomplete="nickname" placeholder="pl. Zsófi">
-    <button id="create" type="button">Új szoba barátokkal</button>
-    <label for="code">Vagy lépj be kóddal</label>
-    <div class="row">
-      <input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD">
-      <button id="join" type="submit">Belépés</button>
+    <div class="way" id="wayNew">
+      <button class="primary" id="create" type="button">Új szoba</button>
+      <small>Kapsz egy linket, amit elküldhetsz nekik. 2–6 játékos.</small>
+    </div>
+    <div class="way" id="wayCode">
+      <label for="code">Szobakód, ha téged hívtak</label>
+      <div class="row">
+        <input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD">
+        <button id="join" type="submit">Belépés</button>
+      </div>
     </div>
   </form>
+</section>
+
+<section id="help" class="screen" hidden>
+  <div class="head"><button class="back" id="helpBack" type="button" aria-label="Vissza" title="Vissza"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg></button><h2>Így játssz</h2></div>
+  <ol>
+    <li>Gyűjtsétek be a fejezet összes parazsát.</li>
+    <li>Álljatok mindannyian a mécseshez: innen folytatjátok, ha elbuktok.</li>
+    <li>Az utolsó fejezet végén gyújtsátok meg a világítótornyot.</li>
+  </ol>
+  <p class="lead">A társaid fejére is fel lehet állni, sokszor csak így értek fel valahova.</p>
+  <h3 class="kb">Billentyűzet</h3>
+  <table class="kb">
+    <tr><td></td><th scope="col">1. játékos</th><th scope="col">2. játékos</th></tr>
+    <tr><th scope="row">Mozgás</th><td><kbd>A</kbd> <kbd>D</kbd></td><td><kbd>←</kbd> <kbd>→</kbd></td></tr>
+    <tr><th scope="row">Ugrás</th><td><kbd>W</kbd></td><td><kbd>↑</kbd></td></tr>
+    <tr><th scope="row">Felvillanás</th><td><kbd>E</kbd></td><td><kbd>.</kbd></td></tr>
+    <tr><th scope="row">Vissza a mécseshez</th><td><kbd>R</kbd></td><td><kbd>-</kbd></td></tr>
+  </table>
+  <p class="lead kb">Egyedül a nyilak és a szóköz is jó, az <kbd>E</kbd> pedig a pálya trükkje. Teljes képernyő: <kbd>F</kbd></p>
+  <h3>Telefon</h3>
+  <p class="lead">Bal hüvelykujjal mozogsz, jobbal ugrasz. A ✦ a felvillanás vagy a trükk, a ↺ visszavisz a mécseshez.</p>
+  <h3>Csillagok</h3>
+  <p class="lead">Pályánként három: ha végigéred, ha legfeljebb 3-szor buksz el, és ha a célidőn belül érsz be.</p>
 </section>
 
 <section id="ctrl" class="screen" hidden>
@@ -74,18 +123,16 @@ addEventListener('error', async (e) => {
 </section>
 
 <section id="soloMenu" class="screen" hidden>
-  <h2 id="menuTitle"></h2>
+  <div class="head"><button class="back" id="soloBack" type="button" aria-label="Vissza" title="Vissza"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg></button><h2 id="menuTitle"></h2></div>
   <p class="lead" id="menuLead"></p>
   <p class="lead" id="menuStars"></p>
-  <button class="openCtrl" type="button">Telefon vagy kontroller csatlakoztatása</button>
-  <button class="fullBtn" type="button">Teljes képernyő</button>
   <button class="primary" id="soloGo" type="button"></button>
+  <button class="openCtrl slim" type="button"><svg class="ic" aria-hidden="true"><use href="#i-pad"/></svg>Telefon vagy kontroller</button>
   <div id="soloList"></div>
-  <button class="quiet" id="soloBack" type="button">Vissza</button>
 </section>
 
 <section id="shop" class="screen" hidden>
-  <h2>Műhely</h2>
+  <div class="head"><button class="back" id="shopBack" type="button" aria-label="Vissza" title="Vissza"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg></button><h2>Műhely</h2></div>
   <p class="lead">Építs saját pályát, és küldd el a linkjét. Aki megnyitja, rögtön játszhat vele.</p>
   <div id="shopGift" hidden>
     <p class="lead">Pályát kaptál</p>
@@ -94,12 +141,11 @@ addEventListener('error', async (e) => {
     <button class="primary" id="giftPlay" type="button">Játék</button>
     <button id="giftKeep" type="button">Mentés a pályáim közé</button>
   </div>
-  <button id="newSolo" type="button">Új pálya egy játékosnak</button>
-  <button id="newDuo" type="button">Új pálya két vagy több játékosnak</button>
+  <button id="newSolo" type="button"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>Új pálya egy játékosnak</button>
+  <button id="newDuo" type="button"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>Új pálya két vagy több játékosnak</button>
   <h3>Pályáim</h3>
   <p class="lead" id="shopEmpty">Még nincs saját pályád. A pályák ebben a böngészőben maradnak meg, a linkjük bárhol megnyitja őket.</p>
   <ul id="shopList"></ul>
-  <button class="quiet" id="shopBack" type="button">Vissza</button>
 </section>
 
 <section id="edit" hidden>
@@ -132,12 +178,11 @@ addEventListener('error', async (e) => {
 <section id="lobby" class="screen" hidden>
   <p class="lead">A szoba kódja</p>
   <h2 id="roomCode"></h2>
-  <button id="copy" type="button">Meghívó link másolása</button>
-  <button class="openCtrl" type="button">Telefon vagy kontroller csatlakoztatása</button>
-  <button class="fullBtn" type="button">Teljes képernyő</button>
+  <button id="copy" type="button"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg>Meghívó link másolása</button>
+  <button class="openCtrl slim" type="button"><svg class="ic" aria-hidden="true"><use href="#i-pad"/></svg>Telefon vagy kontroller</button>
   <figure id="qr" hidden><canvas class="qr" width="1" height="1" role="img" aria-label="QR-kód a meghívó linkhez"></canvas><figcaption>Telefonnal beolvasva egyből ide lehet belépni.</figcaption></figure>
   <ul id="members"></ul>
-  <button id="second" type="button">Második játékos ezen a billentyűzeten</button>
+  <button id="second" type="button"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>Második játékos ezen a billentyűzeten</button>
   <div id="hostBox">
     <label for="level">Kezdő pálya</label>
     <select id="level"></select>
@@ -152,7 +197,7 @@ addEventListener('error', async (e) => {
     <dt class="p2">2. játékos</dt><dd class="p2">nyilak, <kbd>.</kbd> felvillan, <kbd>-</kbd> vissza</dd>
   </dl>
   <p class="touchKeys">Bal hüvelykujj: mozgás. Jobb hüvelykujj: ugrás. A ✦ felvillan, a ↺ visszavisz a mécseshez.</p>
-  <button class="quiet" id="leave" type="button">Kilépés a szobából</button>
+  <button class="quiet" id="leave" type="button"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg>Kilépés a szobából</button>
 </section>
 
 <div id="hud" hidden>
@@ -175,6 +220,6 @@ addEventListener('error', async (e) => {
 </div>
 <div id="rotate" role="alert"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="15" y="5" width="18" height="38" rx="4"/></svg><strong>Fordítsd el a telefont!</strong><p>Fekvő helyzetben lehet játszani. Ha nem fordul el a kép, kapcsold ki a telefonon az elforgatás zárolását.</p></div>
 <div id="toast" role="status" hidden></div>
-<script type="module" src="client.js?v=741100659a"></script>
+<script type="module" src="client.js?v=9441844908"></script>
 </body>
 </html>

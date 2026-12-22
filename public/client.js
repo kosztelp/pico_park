@@ -62,7 +62,7 @@ function connect(first) {
     if (room) $('code').value = room.code;
     room = null;
     retry = 0;
-    showUI();
+    openOnline();
   };
 }
 
@@ -308,8 +308,10 @@ function toast(text, ms = 4000) {
 }
 
 function showUI() {
-  const overlay = !$('soloMenu').hidden || !$('ctrl').hidden || !$('shop').hidden || !$('edit').hidden;
-  $('home').hidden = !!room || overlay;
+  const overlay = !$('soloMenu').hidden || !$('ctrl').hidden || !$('shop').hidden || !$('edit').hidden || !$('help').hidden;
+  if (room) $('online').hidden = true;
+  $('home').hidden = !!room || overlay || !$('online').hidden;
+  $('menuFull').classList.toggle('away', !!room?.playing || !$('edit').hidden);
   $('lobby').hidden = !room || room.playing || overlay;
   $('hud').hidden = !room?.playing;
   $('touch').hidden = $('padStyle').hidden = !room?.playing || !coarse.matches;
@@ -454,6 +456,20 @@ controllers.on = {
   const code = $('code').value;
   if (p2p && code && code === hosted.get() && !room && !solo) connect({ t: 'create', code, name: $('name').value });
 })();
+// Meghívó linkkel érkezve a belépés az első, különben az új szoba.
+function openOnline() {
+  const code = $('code').value;
+  $('online').classList.toggle('invited', !!code);
+  $('create').classList.toggle('primary', !code);
+  $('join').classList.toggle('primary', !!code);
+  $('onlineLead').textContent = code ? `Meghívtak a(z) ${code} szobába.` : 'Nyiss egy szobát, vagy lépj be egy meglévőbe.';
+  $('online').hidden = false;
+  showUI();
+}
+$('friends').onclick = () => { audio(); openOnline(); };
+$('onlineBack').onclick = () => { $('online').hidden = true; showUI(); };
+$('openHelp').onclick = () => { $('help').hidden = false; showUI(); };
+$('helpBack').onclick = () => { $('help').hidden = true; showUI(); };
 $('soloBack').onclick = () => { $('soloMenu').hidden = true; showUI(); };
 
 WORLDS.forEach((name, k) => {
@@ -478,6 +494,7 @@ labelLevels();
 $('level').value = LEVELS[store.get('pislak-szint')] ? store.get('pislak-szint') : 0; // ott folytatod, ahol abbahagytad
 $('name').value = store.get('pislak-nev') || '';
 $('code').value = new URLSearchParams(location.search).get('szoba')?.slice(0, 4).toUpperCase() || '';
+if ($('code').value) openOnline();
 const myName = () => { store.set('pislak-nev', $('name').value); return $('name').value; };
 $('create').onclick = () => { audio(); connect({ t: 'create', name: myName() }); };
 $('homeForm').onsubmit = (e) => {
@@ -1359,7 +1376,7 @@ function drawTitle(now, vw, vh) {
   if (!room?.playing) level = null;
   camX = 0;
   backdrop(vw, vh, now, 0);
-  const gy = vh - 96, x0 = Math.max(vw * 0.66, 420);
+  const gy = vh - 96, x0 = vw < 700 ? vw * 0.42 : Math.max(vw * 0.66, 420);
   g.fillStyle = palette().ground; g.fillRect(0, gy, vw, 96);
   g.fillStyle = '#5d9a86'; g.fillRect(0, gy, vw, 6);
   drawBeacon(x0 + 170, gy, [[], []], 0, now);
