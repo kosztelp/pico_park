@@ -38,6 +38,10 @@ A „Telefon vagy kontroller csatlakoztatása” gomb QR-kódot mutat: a beolvas
 USB-s és Bluetooth-kontroller is használható (ugrás A, trükk X, vissza a mécseshez Select).
 A telefon közvetlenül (WebRTC) küldi a gombokat, a két eszköz a PeerJS ingyenes, nyilvános szolgáltatásán át talál egymásra.
 
+## Szünet
+
+A jobb felső ikon, a P billentyű vagy a kontroller Start gombja. Szobában mindenkinél megáll a játék, és bármelyik játékos folytathatja.
+
 ## Teljes képernyő
 
 A teljes képernyő ikonja a menük jobb felső sarkában és játék közben is ott van, gépen az F billentyű is ezt kapcsolja. Ha a böngésző nem tudja (iPhone), a játékot a főképernyőre kell tenni (Megosztás → Főképernyőhöz adás), és onnan indítani.
@@ -51,6 +55,12 @@ Nyisd meg a megosztott linket, vagy olvasd be a lobbiban lévő QR-kódot. Joyst
 
 Alkony, erdő, parázs, délibáb és éjfél után: **Vásár** (libikóka, mérleg, trambulin), **Jégmező** (jég, saját jelű kövek és függönyök),
 **Óramű** (mozgó pallók, fűrészek, futószalag), **Mélytenger** (örvények, sötét járatok) és **Csillagköz** (kis gravitáció, színváltás, helycsere, üldöző sötétség).
+
+## Nézni az egyik eszközön, irányítani a másikon
+
+A szobában minden eszköz szerepet választ: **Játszom**, **Csak nézem** vagy **Csak irányítok**. Aki a gépén nézi és a telefonjával
+irányítja, a gépen nézőként lép be, és beolvassa az ott megjelenő QR-kódot; a kép ezután a telefonja figuráját mutatja.
+Ha ketten is ugyanazt a kódot olvassák be, a kép mindkettőjüket követi.
 
 ## Csillagok
 

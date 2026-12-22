@@ -47,8 +47,8 @@ function client(s, first) {
   s.onclose = (e) => { c.closed = e; };
   return c;
 }
-const host = (code) => client(hostSocket(code), { t: 'create', name: 'Gazda' });
-const guest = (code) => client(guestSocket(code), { t: 'join', code, name: 'Vendég' });
+const host = (code, more) => client(hostSocket(code), { t: 'create', name: 'Gazda', ...more });
+const guest = (code, more) => client(guestSocket(code, more?.key), { t: 'join', code, name: 'Vendég', ...more });
 
 test('szoba a böngészőben: belépés, játék, visszalépés, búcsú', async () => {
   const h = host();
@@ -71,6 +71,50 @@ test('szoba a böngészőben: belépés, játék, visszalépés, búcsú', async
   h.s.close();
   await wait(() => g2.got.some((m) => m.t === 'bye'), 'búcsú');
   await wait(() => g2.closed, 'lezárás');
+});
+
+test('nézők és külön kontrollerek: két gép, két telefon, két figura', async () => {
+  const h = host('', { role: 'view' });
+  const { code } = await wait(() => h.room, 'szoba');
+  assert.ok(h.room.host && !h.room.mine.length && h.room.viewers[0].me);
+  const v = guest(code, { role: 'view', key: 'v' });
+  await wait(() => v.room, 'másik néző');
+  h.say({ t: 'start', level: 0 });
+  await wait(() => h.got.some((m) => m.t === 'error'), 'játékos nélkül nem indul');
+  const a = guest(code, { role: 'pad', pair: 'gep1', name: 'A', key: 'a' });
+  await wait(() => a.room, 'telefon');
+  // A nézőként belépettnek nem jár figura, a telefonnak igen; a pár neve megtisztítva jut el mindenkihez.
+  const b = guest(code, { role: 'play', name: 'B', key: 'b' });
+  await wait(() => b.room, 'játékos');
+  b.say({ t: 'second', name: 'B2' });
+  await wait(() => h.room.members.length === 3, 'második figura');
+  b.say({ t: 'role', role: 'pad', pair: '<b>' });
+  await wait(() => h.room.members.length === 2 && h.room.members[1].pad, 'szerepcsere');
+  assert.deepEqual(h.room.members.map((m) => m.pair), ['gep1', '']);
+  h.say({ t: 'start', level: 0 });
+  await wait(() => v.got.some((m) => m.t === 's'), 'a néző is kap képet');
+  assert.equal(v.got.findLast((m) => m.t === 's').p.length, 2);
+  // Szünet: bármelyik játékos megállíthatja, a néző nem; bármelyikük folytathatja.
+  v.say({ t: 'pause', on: true });
+  a.say({ t: 'pause', on: true });
+  await wait(() => b.room.paused === 'A', 'szünet');
+  const stopped = b.got.findLast((m) => m.t === 's').tm;
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(b.got.findLast((m) => m.t === 's').tm, stopped);
+  a.say({ t: 'respawn', s: 0 }); // szünetben nem számít bukásnak
+  b.say({ t: 'pause', on: false });
+  await wait(() => !a.room.paused && b.got.findLast((m) => m.t === 's').tm > stopped, 'folytatás');
+  assert.equal(b.got.findLast((m) => m.t === 's').fa, 0);
+  v.say({ t: 'role', role: 'play' }); // játék közben nem lehet cserélni
+  const time = () => h.got.findLast((m) => m.t === 's').tm, before = time();
+  v.s.close();
+  await wait(() => h.room.viewers.length === 1, 'a néző elment');
+  assert.ok(h.room.playing && h.room.members.length === 2 && time() >= before);
+  a.s.close(); b.s.close();
+  await wait(() => !h.room.playing && !h.room.members.length, 'játékos nélkül vissza a lobbiba');
+  h.say({ t: 'role', role: 'play' });
+  await wait(() => h.room.mine.length === 1, 'a házigazda beszáll');
+  h.s.close();
 });
 
 test('a frissített házigazda ugyanazt a szobát nyitja meg, akkor is, ha a kód még foglalt', async () => {

@@ -121,7 +121,7 @@ export function hostSocket(code = '') {
   return s;
 }
 
-export function guestSocket(code) {
+export function guestSocket(code, key = me) {
   const s = socket();
   let dc = null, seen = 0;
   s.send = (data) => { if (dc?.open) dc.send(data); };
@@ -140,7 +140,7 @@ export function guestSocket(code) {
     p.on('open', () => {
       if (dc || s.readyState === 3) return;
       found = true;
-      dc = p.connect(PREFIX + code, { metadata: { key: me, v: VERSION }, reliable: true, serialization: 'raw' });
+      dc = p.connect(PREFIX + code, { metadata: { key, v: VERSION }, reliable: true, serialization: 'raw' });
       dc.on('open', () => {
         clearTimeout(late);
         seen = Date.now();

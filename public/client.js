@@ -1,4 +1,4 @@
-import { fullButtons, toggleFull } from './view.js';
+import { fullButtons, toggleFull, turnButton } from './view.js';
 import { LEVELS, WORLDS, buildLevel } from './shared/levels.js';
 import { World, T, TICK_MS, PW, PH, LEFT, RIGHT, JUMP, SMALL } from './shared/sim.js';
 import { SOLO_LEVELS, SOLO_WORLDS, SoloWorld, TRICK } from './shared/solo.js';
@@ -33,8 +33,35 @@ const hosted = {
   get() { try { return sessionStorage.getItem(HOSTED) || ''; } catch { return ''; } },
   set(code) { try { sessionStorage.setItem(HOSTED, code); } catch { /* privát mód */ } },
 };
+const session = {
+  get(k) { try { return sessionStorage.getItem(k) || ''; } catch { return ''; } },
+  set(k, v) { try { sessionStorage.setItem(k, v); } catch { /* privát mód */ } },
+};
+// Ez az eszköz a szobában: play – itt játszik; view – csak a képet mutatja; pad – csak irányít.
+const params = new URLSearchParams(location.search);
+const screenKey = session.get('pislak-kepernyo') || Math.random().toString(36).slice(2, 12);
+session.set('pislak-kepernyo', screenKey);
+const pair = /^[a-z0-9]{1,12}$/.exec(params.get('irany') || '')?.[0] || ''; // a nézőképernyő, amelynek a QR-kódjáról jöttünk
+const [oldCode, oldRole] = session.get('pislak-szerep').split(':');
+let role = pair ? 'pad' : oldCode && oldCode === params.get('szoba') ? oldRole : 'play';
+const entry = (m) => ({ ...m, name: $('name').value, role, pair });
+
+// Nézőként kit követ a kép: akit kiválasztottunk, különben akiknek a telefonja ehhez a képernyőhöz tartozik.
+let followed = [], picked = '', pairedBefore = 0;
+function chooseFollowed() {
+  if (room.solo || room.role !== 'view') { followed = room.mine; return; }
+  const all = room.members, paired = all.filter((m) => m.pair === screenKey);
+  if (paired.length > pairedBefore) picked = '';
+  pairedBefore = paired.length;
+  const one = all.find((m) => m.id === picked.id) || all.find((m) => m.name === picked.name) || (!paired.length && (all.find((m) => m.id === followed[0]) || all[0]));
+  followed = one ? [one.id] : paired.slice(0, 2).map((m) => m.id);
+}
+function watchPlayer(m) { picked = { id: m.id, name: m.name }; chooseFollowed(); showUI(); }
+const isPad = () => !!room && !room.solo && room.role === 'pad';
+
 function connect(first) {
   stopLocal();
+  first = entry(first);
   if (ws) { ws.onclose = ws.onmessage = null; ws.close(); }
   // A szobakód a címben is benne van: a Cloudflare ez alapján találja meg a szobát.
   const query = first.code ? `?szoba=${encodeURIComponent(first.code)}` : '';
@@ -53,7 +80,7 @@ function connect(first) {
         retry++;
         toast('Megszakadt a kapcsolat, visszalépek…');
         buf = [];
-        const again = () => { if (retry) connect({ t: 'join', code, name: $('name').value }); };
+        const again = () => { if (retry) connect({ t: 'join', code }); };
         if (document.hidden) document.addEventListener('visibilitychange', again, { once: true }); else setTimeout(again, 1500);
         return;
       }
@@ -88,7 +115,10 @@ function receive(m) {
     if (!room) $('toast').hidden = true; // „Kapcsolódás…”
     if (p2p && m.host) hosted.set(m.code);
     room = m;
-    history.replaceState(null, '', `?szoba=${m.code}`);
+    role = m.role;
+    session.set('pislak-szerep', `${m.code}:${role}`);
+    chooseFollowed();
+    history.replaceState(null, '', `?szoba=${m.code}${pair && role === 'pad' ? `&irany=${pair}` : ''}`);
     if (!m.playing) { buf = []; levelIdx = -1; }
     if (m.playing !== wasPlaying) { held.fill(0); offset = null; }
     showUI();
@@ -187,6 +217,7 @@ function startLocal(duo, n, section = 0, time = 0, falls = 0, custom = null, bac
   room = { solo: true, playing: true, host: true, mine: duo ? [1, 2] : [1], max: 1, min: 1, members: [
     { id: 1, name: duo ? '1' : '', color: 0 }, { id: 2, name: duo ? '2' : '', color: duo ? 1 : 3 },
   ] };
+  chooseFollowed();
   held.fill(0); sent.fill(0);
   setLevel(n, duo ? 2 : 1);
   setChapter(section);
@@ -205,9 +236,11 @@ function saveLocal() {
 function localSend(m) {
   const w = solo.world, { duo } = solo;
   if (m.t === 'input') solo.bits[m.s] = m.b;
-  if (m.t === 'flare') {
+  if (m.t === 'flare' && !room.paused) {
     if (!duo) { if (w.mode !== 'twin') solo.pulse = 2; } else { w.flare(m.s + 1); flares.set(m.s + 1, performance.now()); sound('flare'); }
   }
+  if (m.t === 'pause') { room.paused = m.on ? 'te' : ''; showUI(); }
+  if (room.paused && m.t !== 'restart' && m.t !== 'lobby') return;
   if (m.t === 'respawn' && !w.won) { w.falls++; w.respawn(m.s + 1); }
   if (m.t === 'restart' && !w.won) startLocal(duo, solo.n, w.section, w.time, w.falls + 1, solo.custom, solo.back);
   if (m.t === 'lobby') leaveLocal();
@@ -220,7 +253,7 @@ function leaveLocal(time = 0) {
 }
 function localFrame(now) {
   // Álló telefonon az elforgatásra várunk, addig áll a játék.
-  const dt = document.hidden || upright.matches ? 0 : Math.min(100, now - solo.last);
+  const dt = document.hidden || upright.matches || room.paused ? 0 : Math.min(100, now - solo.last);
   solo.last = now;
   solo.acc += dt;
   while (solo.acc >= TICK_MS) {
@@ -314,13 +347,25 @@ function showUI() {
   $('menuFull').classList.toggle('away', !!room?.playing || !$('edit').hidden);
   $('lobby').hidden = !room || room.playing || overlay;
   $('hud').hidden = !room?.playing;
-  $('touch').hidden = $('padStyle').hidden = !room?.playing || !coarse.matches;
+  const paused = room?.playing && room.paused, canPause = room && (room.host || room.mine.length > 0);
+  if (paused && $('pause').hidden) { down.clear(); touchBits = 0; updateInput(); }
+  if ($('pause').hidden === !!paused) { $('pause').hidden = !paused; if (paused && canPause) $('resume').focus({ preventScroll: true }); }
+  $('pauseBtn').hidden = $('resume').hidden = !canPause;
+  $('pausedBy').hidden = !room || room.solo;
+  $('pausedBy').textContent = paused ? `${room.paused} megállította a játékot.` : '';
+  $('quit').hidden = !room || !!room.solo;
+  $('touch').hidden = $('padStyle').hidden = !room?.playing || (!coarse.matches && !isPad()) || room.role === 'view';
+  document.body.classList.toggle('pad', isPad());
+  $('mute').hidden = isPad();
+  $('follow').hidden = !room || room.role !== 'view' || room.members.length < 2;
+  $('follow').textContent = `Kép: ${followed.map((id) => room?.members.find((m) => m.id === id)?.name).join(' és ')}`;
+  showRole();
   document.body.classList.toggle('playing', !!room?.playing);
   showTrick();
   keepAwake();
   if (!room) return;
   $('restart').hidden = $('toLobby').hidden = !room.host;
-  $('toLobby').textContent = room.solo ? 'Menü' : 'Lobbi';
+  $('toLobby').textContent = room.solo ? 'Vissza a menübe' : 'Vissza a lobbiba';
   if (room.solo) return;
   labelLevels();
   showInvite();
@@ -329,19 +374,34 @@ function showUI() {
     const li = document.createElement('li'), dot = document.createElement('i');
     dot.style.background = COLORS[p.color];
     li.append(dot, p.name);
+    if (p.pad && !room.mine.includes(p.id)) li.append(Object.assign(document.createElement('small'), { textContent: 'külön kontrollerrel' }));
+    if (room.role === 'view') {
+      const b = document.createElement('button'), on = followed.includes(p.id);
+      b.type = 'button';
+      b.textContent = on ? 'Őt mutatja a kép' : 'Mutasd őt';
+      b.ariaPressed = String(on);
+      b.onclick = () => watchPlayer(p);
+      li.append(b);
+    }
     if (room.mine.includes(p.id)) {
       const s = document.createElement('small');
       s.textContent = p.id === room.mine[0] ? 'te' : 'te, 2. játékos';
       li.append(s);
     }
     return li;
+  }), ...room.viewers.map((v) => {
+    const li = document.createElement('li');
+    li.innerHTML = '<svg class="ic" aria-hidden="true"><use href="#i-screen"/></svg>';
+    li.append(v.name, Object.assign(document.createElement('small'), { textContent: v.me ? 'te, csak nézed' : 'nézi' }));
+    return li;
   }));
+  document.querySelector('#lobby .openCtrl').hidden = room.role !== 'play';
   const enough = room.members.length >= room.min;
   $('hostBox').hidden = !room.host;
   $('start').disabled = !enough;
-  $('second').hidden = room.mine.length > 1 || room.members.length >= room.max;
+  $('second').hidden = room.role !== 'play' || room.mine.length > 1 || room.members.length >= room.max;
   document.querySelectorAll('.p2').forEach((e) => { e.hidden = room.mine.length < 2; });
-  $('waitMsg').textContent = !enough ? 'Még legalább egy játékos kell az induláshoz.' : room.host ? '' : 'A házigazda indítja a játékot.';
+  $('waitMsg').textContent = !enough ? `Még legalább ${room.min - room.members.length === 1 ? 'egy' : 'két'} játékos kell az induláshoz.` : room.host ? '' : 'A házigazda indítja a játékot.';
   $('hostNote').hidden = !(p2p && room.host);
 }
 
@@ -383,8 +443,10 @@ function still(shot, now, vw, vh, x, y) {
 
 const inviteLink = () => `${room.share ? `${room.share}/` : new URL('.', location.href).href}?szoba=${room.code}`;
 function showInvite() {
-  const link = inviteLink(), c = $('qr').querySelector('canvas');
-  $('qr').hidden = isLocal(new URL(link).host) || !drawQr(c, link); // localhost címmel a telefon nem menne semmire
+  // A nézőképernyő kódja a saját telefonunkat hívja kontrollernek, a többié új játékost.
+  const view = room.role === 'view', link = inviteLink() + (view ? `&irany=${screenKey}&nev=${encodeURIComponent(room.viewers.find((v) => v.me)?.name || '')}` : ''), c = $('qr').querySelector('canvas');
+  $('qr').lastElementChild.textContent = view ? 'Olvasd be a telefonoddal: azzal irányítasz, és ez a képernyő téged mutat.' : 'Telefonnal beolvasva egyből ide lehet belépni.';
+  $('qr').hidden = isLocal(new URL(link).host) || !(drawQr(c, link) || drawQr(c, link.replace(/&nev=.*/, ''))); // localhost címmel a telefon nem menne semmire
 }
 
 // Játék közben ne aludjon el a telefon képernyője.
@@ -400,6 +462,7 @@ async function keepAwake() {
 }
 document.addEventListener('visibilitychange', keepAwake);
 
+turnButton($('turn'));
 fullButtons(document.querySelectorAll('.fullBtn'), () => toast('Ez a böngésző nem tud teljes képernyőt. Nyomd meg a Megosztás gombot, válaszd a „Főképernyőhöz adás” pontot, és onnan indítsd a játékot.', 12000));
 // Kattintás után ne maradjon a gombon a fókusz, különben a szóköz ugrás helyett újra megnyomná.
 $('hudBtns').addEventListener('click', (e) => { if (e.detail) document.activeElement?.blur(); });
@@ -443,7 +506,7 @@ function showControllers() {
 }
 controllers.on = {
   input: () => updateInput(),
-  action: (a, slot) => { if (room?.playing) send({ t: a, s: room.mine.length > 1 ? slot : 0 }); },
+  action: (a, slot) => { if (a === 'pause') pause(!room?.paused); else if (room?.playing) send({ t: a, s: room.mine.length > 1 ? slot : 0 }); },
   change: (text) => { if (text) toast(text); showControllers(); },
 };
 
@@ -456,13 +519,33 @@ controllers.on = {
   const code = $('code').value;
   if (p2p && code && code === hosted.get() && !room && !solo) connect({ t: 'create', code, name: $('name').value });
 })();
+const ROLE_HELP = {
+  play: 'Itt látod a játékot, és innen irányítod a figurádat.',
+  view: 'Csak a kép van itt. Irányítani a telefonoddal tudsz: a szobában kapsz hozzá QR-kódot.',
+  pad: 'Ez az eszköz csak kontroller. A képet egy másik képernyőn nézed.',
+};
+function showRole() {
+  document.querySelectorAll('[data-role]').forEach((b) => { b.ariaPressed = String(b.dataset.role === role); });
+  document.querySelectorAll('.roleHelp').forEach((e) => { e.textContent = ROLE_HELP[role]; });
+}
+document.querySelectorAll('[data-role]').forEach((b) => { b.onclick = () => {
+  if (room) { send({ t: 'role', role: b.dataset.role, pair }); return; } // a szoba válasza állítja át
+  role = b.dataset.role;
+  showRole();
+}; });
+$('follow').onclick = (e) => {
+  const all = room.members, i = all.findIndex((m) => m.id === followed.at(-1));
+  if (all.length) watchPlayer(all[(i + 1) % all.length]);
+  e.target.blur();
+};
 // Meghívó linkkel érkezve a belépés az első, különben az új szoba.
 function openOnline() {
   const code = $('code').value;
   $('online').classList.toggle('invited', !!code);
+  $('online').classList.toggle('paired', !!(pair && code));
   $('create').classList.toggle('primary', !code);
   $('join').classList.toggle('primary', !!code);
-  $('onlineLead').textContent = code ? `Meghívtak a(z) ${code} szobába.` : 'Nyiss egy szobát, vagy lépj be egy meglévőbe.';
+  $('onlineLead').textContent = pair && code ? `Ez a telefon lesz a kontrollered a(z) ${code} szobában.` : code ? `Meghívtak a(z) ${code} szobába.` : 'Nyiss egy szobát, vagy lépj be egy meglévőbe.';
   $('online').hidden = false;
   showUI();
 }
@@ -492,8 +575,9 @@ function labelLevels() {
 }
 labelLevels();
 $('level').value = LEVELS[store.get('pislak-szint')] ? store.get('pislak-szint') : 0; // ott folytatod, ahol abbahagytad
-$('name').value = store.get('pislak-nev') || '';
+$('name').value = store.get('pislak-nev') || (pair && params.get('nev')?.slice(0, 12)) || '';
 $('code').value = new URLSearchParams(location.search).get('szoba')?.slice(0, 4).toUpperCase() || '';
+showRole();
 if ($('code').value) openOnline();
 const myName = () => { store.set('pislak-nev', $('name').value); return $('name').value; };
 $('create').onclick = () => { audio(); connect({ t: 'create', name: myName() }); };
@@ -510,6 +594,10 @@ $('start').onclick = () => {
   const v = $('level').value;
   send(v.startsWith('1.') ? { t: 'start', custom: v } : { t: 'start', level: +v }); $('start').blur(); };
 $('restart').onclick = (e) => { send({ t: 'restart' }); e.target.blur(); };
+const pause = (on) => { if (room?.playing) send({ t: 'pause', on }); };
+$('pauseBtn').onclick = (e) => { e.currentTarget.blur(); pause(true); };
+$('resume').onclick = () => pause(false);
+$('quit').onclick = () => $('leave').click();
 $('toLobby').onclick = () => send({ t: 'lobby' });
 function leaveRoom() {
   if (p2p && ws) { ws.onclose = ws.onmessage = null; ws.close(); ws = null; hosted.set(''); }
@@ -550,6 +638,8 @@ addEventListener('keydown', (e) => {
     down.add(e.code);
     updateInput();
   } else if (!e.repeat) {
+    if (e.code === 'KeyP' || e.code === 'Escape') pause(!room.paused);
+    if (room.paused) return;
     if (e.code === 'KeyE') send({ t: 'flare', s: 0 });
     if (e.code === 'KeyR') send({ t: 'respawn', s: 0 });
     if (e.code === 'Period') send({ t: 'flare', s: 1 });
@@ -563,6 +653,7 @@ document.querySelectorAll('#touch button').forEach((b) => {
   b.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     b.classList.add('on');
+    if (isPad()) navigator.vibrate?.(8);
     if (bit) { b.setPointerCapture(e.pointerId); touchBits |= bit; updateInput(); } else send({ t: b.dataset.a, s: 0 });
   });
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture', 'pointerleave']) {
@@ -590,7 +681,7 @@ function note(f, at, len, type = 'triangle', vol = 0.12, to = f) {
   o.stop(t + len);
 }
 function sound(name) {
-  if (!ac || muted) return;
+  if (!ac || muted || isPad()) return; // a hang a nézőképernyőn szól
   if (name === 'jump') note(230, 0, 0.12, 'triangle', 0.07, 390);
   if (name === 'flip') note(300, 0, 0.2, 'triangle', 0.09, 620);
   if (name === 'swap') { note(500, 0, 0.12, 'triangle', 0.09, 900); note(900, 0.08, 0.14, 'triangle', 0.08, 500); }
@@ -987,12 +1078,12 @@ function follow(cam, x, vw) {
 
 function drawWorld(s, now, vw, vh) {
   // Alacsony képernyőn közelebb vagyunk, ezért függőlegesen is követünk.
-  const mine = s.p.filter((p) => room.mine.includes(p[0]));
+  const mine = s.p.filter((p) => followed.includes(p[0]));
   const wantY = mine.length ? mine.reduce((a, p) => a + p[2], 0) / mine.length - vh * 0.5 : camY;
   const under = $('touch').hidden ? 0 : 70; // a gombok a talajra kerüljenek, ne a játékra
   camY = vh >= 704 + under ? -(vh - 704 - under) * 0.6 : // álló telefonon lejjebb kerül a pálya
      camY + (Math.max(-60, Math.min(704 + under - vh, wantY)) - camY) * 0.12;
-  let xs = s.p.filter((p) => alone() || room.mine.includes(p[0])).map((p) => p[1] + PW / 2).sort((a, b) => a - b);
+  let xs = s.p.filter((p) => alone() || followed.includes(p[0])).map((p) => p[1] + PW / 2).sort((a, b) => a - b);
   if (alone()) xs = [(xs[0] + xs.at(-1)) / 2]; // az ikreddel együtt vagy középen
   const apart = xs.length === 2 ? xs[1] - xs[0] : 0;
   // Két külön küszöb, hogy a határon ne villogjon oda-vissza.
@@ -1210,7 +1301,7 @@ function drawView(s, now, vw, vh) {
     for (const d of [-5, 5]) g.fillRect(x + PW / 2 + d + face * 4 - 1.5, y + 17, 3.5, 5);
     g.globalAlpha = 1;
   });
-  for (const p of s.p) drawPlayer(p, room?.members.find((m) => m.id === p[0]), now, !!room?.mine.includes(p[0]));
+  for (const p of s.p) drawPlayer(p, room?.members.find((m) => m.id === p[0]), now, !!room && followed.includes(p[0]));
   s.e.forEach((e, i) => { if (!e[2]) drawEmber(e[0], e[1] + (e[3] ? 0 : Math.sin(now / 350) * 3), now, L.embers[i].heavy); });
   for (const [x, y, w, h] of L.water) {
     if (!seen(x, w)) continue;
@@ -1372,6 +1463,16 @@ function drawTops(now, seen) {
 }
 
 // A főképernyő háttere: alvó torony és néhány lámpás.
+// Csak kontroller: a pálya helyett a saját figuránk látszik, hogy tudjuk, melyik vagyunk.
+function drawPad(now, vw, vh) {
+  g.fillStyle = '#14283a'; g.fillRect(0, 0, vw, vh);
+  const me = room.members.find((m) => m.id === room.mine[0]), k = 3;
+  g.save(); g.translate(vw / 2 - (PW * k) / 2, vh * 0.4 - (PH * k) / 2); g.scale(k, k);
+  drawPlayer([me?.id, 0, held[0] & JUMP ? -6 : 0, held[0] & LEFT ? -1 : 1, 1, held[0] & (LEFT | RIGHT) ? 1 : 0, 0], { ...me, name: '' }, now, true);
+  g.restore();
+  text(winAt ? 'Ég a torony!' : me?.name || '', vw / 2, vh * 0.4 + PH * k / 2 + 44, 34, '#ffe3a1');
+}
+
 function drawTitle(now, vw, vh) {
   if (!room?.playing) level = null;
   camX = 0;
@@ -1407,7 +1508,7 @@ function frame() {
   const vw = W / scale, vh = H / scale;
   g.setTransform(scale, 0, 0, scale, 0, 0);
   const s = solo ? localFrame(now) : room?.playing && levelIdx !== -1 ? sample(now) : null;
-  if (s) drawWorld(s, now, vw, vh); else drawTitle(now, vw, vh);
+  if (isPad() && room.playing) drawPad(now, vw, vh); else if (s) drawWorld(s, now, vw, vh); else drawTitle(now, vw, vh);
   requestAnimationFrame(frame);
 }
 showUI();

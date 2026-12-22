@@ -92,7 +92,7 @@ export const controllers = {
       if (!d || !m || typeof m !== 'object') return;
       d.seen = Date.now();
       if (Number.isInteger(m.b)) this.press(d, m.b & 7);
-      if (m.a === 'flare' || m.a === 'respawn') this.on.action?.(m.a, d.slot);
+      if (m.a === 'flare' || m.a === 'respawn' || m.a === 'pause') this.on.action?.(m.a, d.slot);
       if (m.slot === 0 || m.slot === 1) this.assign(d, m.slot);
     });
     const gone = () => { if (d) this.remove(d); };
@@ -114,7 +114,7 @@ export const controllers = {
       if (!d) { d = { index: p.index, name: `${p.index + 1}. kontroller`, bits: 0, was: {} }; this.add(d); }
       const left = x < -0.4 || on(14), right = x > 0.4 || on(15);
       this.press(d, (left && !right ? LEFT : 0) | (right && !left ? RIGHT : 0) | (on(0) || on(1) ? JUMP : 0));
-      for (const [name, now] of [['flare', on(2) || on(3)], ['respawn', on(8)]]) {
+      for (const [name, now] of [['flare', on(2) || on(3)], ['respawn', on(8)], ['pause', on(9)]]) {
         if (now && !d.was[name]) this.on.action?.(name, d.slot);
         d.was[name] = now;
       }

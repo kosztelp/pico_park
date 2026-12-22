@@ -5,6 +5,10 @@ import { decode, toLevel } from './custom.js';
 
 const MAX_PLAYERS = 6;
 const MIN_PLAYERS = 2;
+const MAX_VIEWERS = 6;
+// Egy eszköz szerepe: play – itt nézi és irányítja; pad – csak irányít; view – csak néz, nincs figurája.
+const cleanRole = (v) => (v === 'pad' || v === 'view' ? v : 'play');
+const cleanPair = (v) => (typeof v === 'string' && /^[a-z0-9]{1,12}$/.test(v) ? v : '');
 const WIN_TICKS = 300;
 const CUSTOM = -2; // saját pálya sorszáma
 const BUDGET = 200; // üzenetkorlát másodpercenként
@@ -21,6 +25,9 @@ export class Conn {
   constructor(raw) {
     this.raw = raw;
     this.ids = [];
+    this.role = 'play';
+    this.pair = ''; // melyik nézőképernyőhöz tartozik, ha csak irányít
+    this.name = '';
     this.room = null;
     this.seen = Date.now();
     this.second = 0;
@@ -39,24 +46,52 @@ export class Room {
   constructor(code, onEmpty = () => {}) {
     this.onEmpty = onEmpty;
     this.code = code;
-    this.members = []; // {id, name, color, ws}
+    this.conns = new Set(); // minden belépett eszköz, a nézők is
+    this.members = []; // a játékosok: {id, name, color, ws}
     this.host = null;
     this.nextId = 1;
     this.level = 0;
     this.custom = null; // saját pálya kódja
     this.world = null;
+    this.paused = ''; // aki megállította a játékot
     this.tick = 0;
     this.winTicks = 0;
     this.sounds = new Set();
   }
 
-  sockets() { return new Set(this.members.map((m) => m.ws)); }
   broadcast(msg) {
     const data = JSON.stringify(msg);
     // A lemaradt kapcsolatnál inkább eldobjuk a pillanatképet, mint hogy torlódjon.
-    for (const ws of this.sockets()) {
+    for (const ws of this.conns) {
       if (ws.open && !(msg.t === 's' && ws.buffered > 65536)) ws.send(data);
     }
+  }
+
+  // Új eszköz lép be. false: nincs hely.
+  enter(ws, { name, role, pair }) {
+    Object.assign(ws, { name: cleanName(name), role: cleanRole(role), pair: cleanPair(pair) });
+    if (ws.role !== 'view') return this.add(ws, ws.name);
+    if (!this.roomForViewer()) return false;
+    this.conns.add(ws);
+    ws.room = this;
+    this.host ??= ws;
+    this.sync();
+    return true;
+  }
+  roomForViewer() { return [...this.conns].filter((c) => c.role === 'view').length < MAX_VIEWERS; }
+
+  // Szerepcsere a lobbiban.
+  setRole(ws, role, pair) {
+    role = cleanRole(role);
+    if (role === 'view' ? ws.role !== 'view' && !this.roomForViewer() : !ws.ids.length && this.members.length >= MAX_PLAYERS) return false;
+    ws.role = role;
+    ws.pair = role === 'pad' ? cleanPair(pair) : '';
+    const keep = role === 'view' ? 0 : role === 'pad' ? 1 : 2;
+    ws.ids = ws.ids.slice(0, keep);
+    this.members = this.members.filter((m) => m.ws !== ws || ws.ids.includes(m.id));
+    if (keep && !ws.ids.length) return this.add(ws, ws.name);
+    this.sync();
+    return true;
   }
 
   add(ws, name) {
@@ -66,6 +101,7 @@ export class Room {
     while (used.has(color)) color++;
     const m = { id: this.nextId++, name: cleanName(name), color, ws };
     this.members.push(m);
+    this.conns.add(ws);
     ws.room = this;
     ws.ids.push(m.id);
     this.host ??= ws;
@@ -75,24 +111,28 @@ export class Room {
   }
 
   leave(ws) {
+    const played = ws.ids.length > 0;
+    this.conns.delete(ws);
     for (const m of this.members) if (m.ws === ws) this.world?.removePlayer(m.id);
     this.members = this.members.filter((m) => m.ws !== ws);
     ws.room = null;
     ws.ids = [];
-    if (!this.members.length) { this.world = null; this.onEmpty(); return; }
-    if (this.host === ws) this.host = this.members[0].ws;
+    if (!this.conns.size) { this.world = null; this.onEmpty(); return; }
+    if (this.host === ws) this.host = this.members[0]?.ws || [...this.conns][0];
+    if (this.world && !this.members.length) return this.stop(); // csak nézők maradtak
     // Kevesebben maradtak: a fejezetet az új létszámhoz méretezzük, különben megoldhatatlan lehetne.
-    if (this.world && !this.world.won) this.start(this.level, this.world.section, this.world);
+    if (played && this.world && !this.world.won) this.start(this.level, this.world.section, this.world);
     else this.sync();
   }
 
   sync() {
-    for (const ws of this.sockets()) {
+    for (const ws of this.conns) {
       if (!ws.open) continue;
       ws.send(JSON.stringify({
-        t: 'room', code: this.code, share: Room.shareUrl, level: this.level, custom: this.custom, playing: !!this.world,
-        host: this.host === ws, mine: ws.ids, max: MAX_PLAYERS, min: MIN_PLAYERS,
-        members: this.members.map(({ id, name, color }) => ({ id, name, color })),
+        t: 'room', code: this.code, share: Room.shareUrl, level: this.level, custom: this.custom, playing: !!this.world, paused: this.paused,
+        host: this.host === ws, mine: ws.ids, role: ws.role, max: MAX_PLAYERS, min: MIN_PLAYERS,
+        members: this.members.map(({ id, name, color, ws: c }) => ({ id, name, color, pad: c.role === 'pad', pair: c.pair })),
+        viewers: [...this.conns].filter((c) => c.role === 'view').map((c) => ({ name: c.name, me: c === ws })),
       }));
     }
   }
@@ -100,6 +140,7 @@ export class Room {
   // from: ugyanennek a pályának az eddigi állása, hogy az idő és a bukások megmaradjanak
   start(level, section = 0, from = null) {
     this.level = level;
+    this.paused = '';
     if (level !== CUSTOM) this.custom = null;
     this.winTicks = 0;
     this.world = new World(this.custom ? toLevel(decode(this.custom)) : level, this.members.map((m) => m.id), { section });
@@ -109,6 +150,7 @@ export class Room {
 
   stop(finished = false) {
     this.world = null;
+    this.paused = '';
     this.level = 0;
     this.custom = null;
     this.sync();
@@ -117,7 +159,8 @@ export class Room {
 
   step() {
     if (!this.world) return;
-    this.tick++;
+    this.tick++; // szünetben is jár, hogy a képek időzítése ne csússzon el
+    if (this.paused) return;
     this.world.step();
     for (const e of this.world.events) this.sounds.add(e);
     if (this.world.won && ++this.winTicks >= WIN_TICKS) {
@@ -137,18 +180,21 @@ const handlers = {
     if (ws.room) return;
     const room = hub.create();
     if (!room) return fail(ws, 'Most minden szoba foglalt. Próbáld később.');
-    room.add(ws, m.name);
+    room.enter(ws, m);
   },
   join(ws, m, hub) {
     if (ws.room) return;
     const room = hub.find(String(m.code || '').toUpperCase());
     if (!room) return fail(ws, 'Nincs ilyen kódú szoba. Ellenőrizd a kódot.');
-    if (!room.add(ws, m.name)) fail(ws, `Ez a szoba megtelt (${MAX_PLAYERS} játékos).`);
+    if (!room.enter(ws, m)) fail(ws, ws.role === 'view' ? 'Több néző már nem fér a szobába.' : `Ez a szoba megtelt (${MAX_PLAYERS} játékos).`);
   },
   // Második játékos ugyanazon a billentyűzeten.
   second(ws, m) {
-    if (!ws.room || ws.ids.length !== 1) return;
+    if (!ws.room || ws.ids.length !== 1 || ws.role !== 'play') return;
     if (!ws.room.add(ws, m.name)) fail(ws, 'Megtelt a szoba.');
+  },
+  role(ws, m) {
+    if (ws.room && !ws.room.world && !ws.room.setRole(ws, m.role, m.pair)) fail(ws, 'Ehhez most nincs hely a szobában.');
   },
   input(ws, m) {
     const id = ws.ids[m.s === 1 ? 1 : 0];
@@ -157,7 +203,7 @@ const handlers = {
   respawn(ws, m) {
     const id = ws.ids[m.s === 1 ? 1 : 0];
     const world = ws.room?.world;
-    if (!id || !world || world.won) return;
+    if (!id || !world || world.won || ws.room.paused) return;
     world.falls++;
     world.respawn(id);
   },
@@ -167,6 +213,13 @@ const handlers = {
     ws.lastFlare = Date.now();
     ws.room.world.flare(id);
     ws.room.broadcast({ t: 'flare', id });
+  },
+  // Bármelyik játékos (vagy a házigazda) megállíthatja és folytathatja.
+  pause(ws, m) {
+    const room = ws.room;
+    if (!room?.world || (!ws.ids.length && room.host !== ws) || !!m.on === !!room.paused) return;
+    room.paused = m.on ? ws.name : '';
+    room.sync();
   },
   start(ws, m) {
     const room = ws.room;

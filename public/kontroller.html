@@ -6,8 +6,8 @@
 <meta name="theme-color" content="#14283a">
 <meta name="mobile-web-app-capable" content="yes">
 <title>Pislák kontroller</title>
-<link rel="stylesheet" href="style.css?v=9441844908">
-<script type="importmap">{"imports":{"./client.js":"./client.js?v=9441844908","./kontroller.js":"./kontroller.js?v=9441844908","./controllers.js":"./controllers.js?v=9441844908","./view.js":"./view.js?v=9441844908","./qr.js":"./qr.js?v=9441844908","./stick.js":"./stick.js?v=9441844908","./shared/sim.js":"./shared/sim.js?v=9441844908","./shared/maps.js":"./shared/maps.js?v=9441844908","./shared/levels.js":"./shared/levels.js?v=9441844908","./shared/solo.js":"./shared/solo.js?v=9441844908","./shared/score.js":"./shared/score.js?v=9441844908","./shared/custom.js":"./shared/custom.js?v=9441844908","./shared/room.js":"./shared/room.js?v=9441844908","./editor.js":"./editor.js?v=9441844908","./net.js":"./net.js?v=9441844908"}}</script>
+<link rel="stylesheet" href="style.css?v=c76418b666">
+<script type="importmap">{"imports":{"./client.js":"./client.js?v=c76418b666","./kontroller.js":"./kontroller.js?v=c76418b666","./controllers.js":"./controllers.js?v=c76418b666","./view.js":"./view.js?v=c76418b666","./qr.js":"./qr.js?v=c76418b666","./stick.js":"./stick.js?v=c76418b666","./shared/sim.js":"./shared/sim.js?v=c76418b666","./shared/maps.js":"./shared/maps.js?v=c76418b666","./shared/levels.js":"./shared/levels.js?v=c76418b666","./shared/solo.js":"./shared/solo.js?v=c76418b666","./shared/score.js":"./shared/score.js?v=c76418b666","./shared/custom.js":"./shared/custom.js?v=c76418b666","./shared/room.js":"./shared/room.js?v=c76418b666","./editor.js":"./editor.js?v=c76418b666","./net.js":"./net.js?v=c76418b666"}}</script>
 <script>
 // Ha indulás közben hiba van: egyszer mindent frissen letöltünk, és újratöltjük a lapot. Ha így sem megy, kiírjuk.
 addEventListener('error', async (e) => {
@@ -54,6 +54,7 @@ svg{width:44px;height:44px;fill:currentColor}#mid svg{width:28px;height:28px}
   </div>
   <button type="button" id="padStyle"></button>
   <button type="button" class="fullBtn icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="in" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="out" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg></button>
+  <button type="button" class="icon" data-a="pause" aria-label="Szünet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg></button>
   <span id="state" role="status">Kapcsolódás…</span>
 </header>
 <main>
@@ -64,7 +65,7 @@ svg{width:44px;height:44px;fill:currentColor}#mid svg{width:28px;height:28px}
   </div>
   <button type="button" id="jump"><svg viewBox="0 0 24 24"><path d="M12 6l8 11H4z"/></svg>Ugrás</button>
 </main>
-<div id="rotate" role="alert"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="15" y="5" width="18" height="38" rx="4"/></svg><strong>Fordítsd el a telefont!</strong><p>Fekvő helyzetben lehet játszani. Ha nem fordul el a kép, kapcsold ki a telefonon az elforgatás zárolását.</p></div>
-<script type="module" src="kontroller.js?v=9441844908"></script>
+<div id="rotate" role="alert"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="15" y="5" width="18" height="38" rx="4"/></svg><strong>Fordítsd el a telefont!</strong><button class="primary" id="turn" type="button" hidden>Teljes képernyő elforgatva</button><p>Fekvő helyzetben lehet játszani. Ha nem fordul el a kép, kapcsold ki a telefonon az elforgatás zárolását.</p></div>
+<script type="module" src="kontroller.js?v=c76418b666"></script>
 </body>
 </html>

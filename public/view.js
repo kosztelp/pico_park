@@ -17,6 +17,17 @@ export async function toggleFull() {
   } catch { /* gépen nincs mit elforgatni, vagy nem engedi a böngésző */ }
 }
 
+// Álló telefonon egy érintéssel teljes képernyő fekvő helyzetben, akkor is, ha a telefonon tiltva van az elforgatás.
+export function turnButton(b) {
+  b.hidden = already || !can || !screen.orientation?.lock;
+  b.onclick = async () => {
+    try {
+      if (!isFull()) await enter.call(root);
+      await screen.orientation.lock('landscape');
+    } catch { /* marad a kézi elforgatás */ }
+  };
+}
+
 // help: mit tegyünk, ha a böngésző nem tudja; nélküle ilyenkor a gomb sem látszik.
 export function fullButtons(buttons, help) {
   const show = () => {
