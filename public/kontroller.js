@@ -1,6 +1,7 @@
 // A telefon oldala: csak gombokat küld a játékot futtató gépnek.
 import { LEFT, RIGHT, JUMP } from './shared/sim.js';
 import { stick } from './stick.js';
+import { fullButtons } from './fullscreen.js';
 import { PREFIX, loadPeer, peerOptions } from './controllers.js';
 
 const $ = (id) => document.getElementById(id);
@@ -60,6 +61,7 @@ function set(mask, on) {
   send({ b: bits });
 }
 stick($('dir'), (d) => set(LEFT | RIGHT, d), { float: true, toggle: $('padStyle') });
+fullButtons(document.querySelectorAll('.fullBtn'));
 const jump = $('jump');
 jump.addEventListener('pointerdown', (e) => { e.preventDefault(); jump.setPointerCapture(e.pointerId); jump.classList.add('on'); set(JUMP, JUMP); awake(); });
 for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) {

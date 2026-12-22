@@ -36,6 +36,10 @@ A „Telefon vagy kontroller csatlakoztatása” gomb QR-kódot mutat: a beolvas
 USB-s és Bluetooth-kontroller is használható (ugrás A, trükk X, vissza a mécseshez Select).
 A telefon közvetlenül (WebRTC) küldi a gombokat, a két eszköz a PeerJS ingyenes, nyilvános szolgáltatásán át talál egymásra.
 
+## Teljes képernyő
+
+A „Teljes képernyő” gomb a menükben és játék közben is ott van, gépen az F billentyű is ezt kapcsolja. Ha a böngésző nem tudja (iPhone), a játékot a főképernyőre kell tenni (Megosztás → Főképernyőhöz adás), és onnan indítani.
+
 ## Telefonon
 
 Nyisd meg a megosztott linket, vagy olvasd be a lobbiban lévő QR-kódot. Joystick és gombok jelennek meg

@@ -1,3 +1,4 @@
+import { fullButtons, toggleFull } from './fullscreen.js';
 import { LEVELS, WORLDS, buildLevel } from './shared/levels.js';
 import { World, T, TICK_MS, PW, PH, LEFT, RIGHT, JUMP } from './shared/sim.js';
 import { SOLO_LEVELS, SOLO_WORLDS, SoloWorld, TRICK } from './shared/solo.js';
@@ -286,15 +287,13 @@ async function keepAwake() {
 }
 document.addEventListener('visibilitychange', keepAwake);
 
-$('full').hidden = !(coarse.matches && document.documentElement.requestFullscreen); // iPhone-on nincs ilyen
-$('full').onclick = async () => {
-  try {
-    if (document.fullscreenElement) return void await document.exitFullscreen();
-    await document.documentElement.requestFullscreen();
-    await screen.orientation.lock('landscape');
-  } catch { /* nem engedi a böngésző */ }
-};
-document.addEventListener('fullscreenchange', () => { $('full').textContent = document.fullscreenElement ? 'Kilépés' : 'Teljes képernyő'; });
+fullButtons(document.querySelectorAll('.fullBtn'), () => toast('Ez a böngésző nem tud teljes képernyőt. Nyomd meg a Megosztás gombot, válaszd a „Főképernyőhöz adás” pontot, és onnan indítsd a játékot.', 12000));
+// Kattintás után ne maradjon a gombon a fókusz, különben a szóköz ugrás helyett újra megnyomná.
+$('hudBtns').addEventListener('click', (e) => { if (e.detail) document.activeElement?.blur(); });
+addEventListener('keydown', (e) => {
+  if (e.code !== 'KeyF' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.matches?.('input,select')) return;
+  toggleFull();
+});
 $('solo').onclick = () => { audio(); openMenu(false); };
 $('duo').onclick = () => { audio(); openMenu(true); };
 

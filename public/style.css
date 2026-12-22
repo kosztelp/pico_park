@@ -37,7 +37,8 @@ button.quiet{background:none;border-color:transparent;color:var(--dim);align-sel
 #lvChapter{color:var(--ember)}
 #hudBtns{display:flex;gap:8px;align-items:flex-start;pointer-events:auto}
 #hudBtns button{min-height:38px;padding:2px 12px;font-size:15px;background:#14283ac0;white-space:nowrap}
-#toast{position:fixed;left:50%;bottom:9vh;transform:translateX(-50%);background:var(--text);color:#1d2f3d;padding:10px 20px;border-radius:10px;max-width:90vw;text-align:center}
+.icon{display:grid;place-items:center}button.icon svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.5}.icon .out,.icon.isFull .in{display:none}.icon.isFull .out{display:inline}
+#toast{z-index:8;position:fixed;left:50%;bottom:9vh;transform:translateX(-50%);background:var(--text);color:#1d2f3d;padding:10px 20px;border-radius:10px;width:max-content;max-width:min(90vw,620px);pointer-events:none;text-align:center}
 #touch{position:fixed;inset:auto max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));display:flex;justify-content:space-between;align-items:flex-end;pointer-events:none}
 #touch div{display:flex;gap:10px;align-items:flex-end}
 #touch button{pointer-events:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;width:72px;height:72px;padding:0;background:#14283aa0;border:2px solid var(--line);border-radius:18px;touch-action:none}
