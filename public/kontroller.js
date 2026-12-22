@@ -2,6 +2,7 @@
 import { LEFT, RIGHT, JUMP } from './shared/sim.js';
 import { stick } from './stick.js';
 import { fullButtons, turnButton, updateTurn } from './view.js';
+import { emoteButtons } from './look.js';
 import { PREFIX, loadPeer, peerOptions } from './controllers.js';
 
 const $ = (id) => document.getElementById(id);
@@ -65,6 +66,9 @@ fullButtons(document.querySelectorAll('.fullBtn'));
 turnButton($('turn'));
 updateTurn();
 matchMedia('(orientation: portrait)').addEventListener('change', () => updateTurn());
+const emotes = (open) => { $('emotes').hidden = !open; $('emoteBtn').ariaExpanded = String(open); };
+emoteButtons($('emotes'), (e) => { navigator.vibrate?.(8); send({ a: 'emote', e }); emotes(false); });
+$('emoteBtn').onclick = () => emotes($('emotes').hidden);
 const jump = $('jump');
 jump.addEventListener('pointerdown', (e) => { e.preventDefault(); jump.setPointerCapture(e.pointerId); jump.classList.add('on'); set(JUMP, JUMP); awake(); });
 for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) {

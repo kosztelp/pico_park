@@ -39,7 +39,7 @@ globalThis.Peer = class extends EventEmitter {
 };
 const { hostSocket, guestSocket } = await import('../public/net.js');
 
-const wait = async (fn, what) => { for (let i = 0; i < 600; i++) { const v = fn(); if (v) return v; await new Promise((r) => setTimeout(r, 5)); } assert.fail(`nem történt meg: ${what}`); };
+const wait = async (fn, what) => { for (let i = 0; i < 2400; i++) { const v = fn(); if (v) return v; await new Promise((r) => setTimeout(r, 5)); } assert.fail(`nem történt meg: ${what}`); };
 function client(s, first) {
   const c = { s, got: [], room: null, closed: null, say: (m) => s.send(JSON.stringify(m)) };
   s.onopen = () => c.say(first);
@@ -114,6 +114,38 @@ test('nézők és külön kontrollerek: két gép, két telefon, két figura', a
   await wait(() => !h.room.playing && !h.room.members.length, 'játékos nélkül vissza a lobbiba');
   h.say({ t: 'role', role: 'play' });
   await wait(() => h.room.mine.length === 1, 'a házigazda beszáll');
+  h.s.close();
+});
+
+test('egymás ellen: körök, lökés, emote, kinézet, kilépés', async () => {
+  const h = host('', { look: [6, 4, 2] });
+  const { code } = await wait(() => h.room, 'szoba');
+  const a = guest(code, { key: 'a', look: [6, 99, 'x'] }), b = guest(code, { key: 'b', look: [7, 1, 0] });
+  await wait(() => h.room.members.length === 3, 'belépés');
+  assert.deepEqual(h.room.members.map((m) => m.color).sort(), [0, 6, 7], 'foglalt szín helyett szabadot kap');
+  assert.equal(a.room.members.find((m) => m.id === a.room.mine[0]).hat, 0);
+  a.say({ t: 'look', s: 0, look: [6, 3, 1] });
+  await wait(() => h.room.members.some((m) => m.hat === 3 && m.beam === 1 && m.color === 0), 'átöltözés');
+  a.say({ t: 'start', versus: 'lopas' }); // vendég nem indíthat
+  h.say({ t: 'start', versus: 'nincs' });
+  h.say({ t: 'start', versus: 'lopas' });
+  await wait(() => a.room.playing && a.room.versus?.game === 'lopas', 'indulás');
+  const last = (c) => c.got.findLast((m) => m.t === 's');
+  await wait(() => last(a)?.vs.cd === 0, 'visszaszámlálás');
+  assert.equal(last(a).n, -101);
+  a.say({ t: 'emote', s: 0, e: 4 }); a.say({ t: 'emote', s: 0, e: 5 }); a.say({ t: 'emote', s: 0, e: 77 });
+  await wait(() => h.got.some((m) => m.t === 'emote'), 'emote');
+  h.say({ t: 'flare', s: 0 }); h.say({ t: 'flare', s: 0 });
+  await wait(() => b.got.some((m) => m.t === 'flare'), 'lökés');
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(h.got.filter((m) => m.t === 'emote').length, 1, 'a sűrű és a hibás emote nem megy tovább');
+  assert.equal(b.got.filter((m) => m.t === 'flare').length, 1);
+  h.say({ t: 'restart' });
+  b.s.close();
+  await wait(() => h.room.members.length === 2 && last(h).vs.sc.length === 2, 'hárman voltak, ketten maradtak');
+  assert.ok(h.room.playing);
+  a.s.close();
+  await wait(() => !h.room.playing && !h.room.versus, 'egyedül vissza a lobbiba');
   h.s.close();
 });
 

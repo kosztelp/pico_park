@@ -529,6 +529,11 @@ export function buildLevel(level, size) {
     for (const key of ['pads', 'movers', 'saws']) for (const o of s[key] || []) L[key].push({ ...o, x: x + o.x });
     for (const o of s.portals || []) L.portals.push({ ...o, x: x + o.x, to: [x + o.to[0], o.to[1]], ...(o.on && { on: o.on.map(id) }) });
     for (const b of s.blocks || []) L.blocks.push({ ...b, x: x + b.x, sec: i });
+    if (def.arena) { // zárt aréna, nincs hova megérkezni
+      L.sections.push({ type, x, beacon: -99, hint: def.hint });
+      L.w = x + s.w;
+      return;
+    }
     // mécses és fejezetkapu
     L.solids.push(floor(x + s.w, 7));
     L.sections.push({

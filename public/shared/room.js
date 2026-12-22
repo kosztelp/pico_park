@@ -2,6 +2,7 @@
 import { World, TICK_MS } from './sim.js';
 import { LEVELS } from './levels.js';
 import { decode, toLevel } from './custom.js';
+import { Series, isGame } from './versus.js';
 
 const MAX_PLAYERS = 6;
 const MIN_PLAYERS = 2;
@@ -9,6 +10,9 @@ const MAX_VIEWERS = 6;
 // Egy eszköz szerepe: play – itt nézi és irányítja; pad – csak irányít; view – csak néz, nincs figurája.
 const cleanRole = (v) => (v === 'pad' || v === 'view' ? v : 'play');
 const cleanPair = (v) => (typeof v === 'string' && /^[a-z0-9]{1,12}$/.test(v) ? v : '');
+// Kinézet: [szín, kalap, fénycsóva] sorszámok; a rajzoló ismeri őket (look.js).
+const cleanLook = (v) => [0, 1, 2].map((i) => (Number.isInteger(v?.[i]) && v[i] >= 0 && v[i] < 40 ? v[i] : 0));
+const EMOTE_COUNT = 8, EMOTE_MS = 500;
 const WIN_TICKS = 300;
 const CUSTOM = -2; // saját pálya sorszáma
 const BUDGET = 200; // üzenetkorlát másodpercenként
@@ -53,6 +57,7 @@ export class Room {
     this.level = 0;
     this.custom = null; // saját pálya kódja
     this.world = null;
+    this.series = null; // egymás elleni körök
     this.paused = ''; // aki megállította a játékot
     this.tick = 0;
     this.winTicks = 0;
@@ -68,9 +73,10 @@ export class Room {
   }
 
   // Új eszköz lép be. false: nincs hely.
-  enter(ws, { name, role, pair }) {
+  enter(ws, { name, role, pair, look }) {
     Object.assign(ws, { name: cleanName(name), role: cleanRole(role), pair: cleanPair(pair) });
-    if (ws.role !== 'view') return this.add(ws, ws.name);
+    ws.look = cleanLook(look);
+    if (ws.role !== 'view') return this.add(ws, ws.name, ws.look);
     if (!this.roomForViewer()) return false;
     this.conns.add(ws);
     ws.room = this;
@@ -89,17 +95,24 @@ export class Room {
     const keep = role === 'view' ? 0 : role === 'pad' ? 1 : 2;
     ws.ids = ws.ids.slice(0, keep);
     this.members = this.members.filter((m) => m.ws !== ws || ws.ids.includes(m.id));
-    if (keep && !ws.ids.length) return this.add(ws, ws.name);
+    if (keep && !ws.ids.length) return this.add(ws, ws.name, ws.look);
     this.sync();
     return true;
   }
 
-  add(ws, name) {
-    if (this.members.length >= MAX_PLAYERS) return false;
-    const used = new Set(this.members.map((m) => m.color));
+  // A kért szín, vagy ha az már foglalt, az első szabad.
+  color(want, but) {
+    const used = new Set(this.members.filter((m) => m !== but).map((m) => m.color));
+    if (!used.has(want)) return want;
     let color = 0;
     while (used.has(color)) color++;
-    const m = { id: this.nextId++, name: cleanName(name), color, ws };
+    return color;
+  }
+
+  add(ws, name, look) {
+    if (this.members.length >= MAX_PLAYERS) return false;
+    const [want, hat, beam] = cleanLook(look);
+    const m = { id: this.nextId++, name: cleanName(name), color: this.color(want), hat, beam, ws };
     this.members.push(m);
     this.conns.add(ws);
     ws.room = this;
@@ -113,13 +126,14 @@ export class Room {
   leave(ws) {
     const played = ws.ids.length > 0;
     this.conns.delete(ws);
-    for (const m of this.members) if (m.ws === ws) this.world?.removePlayer(m.id);
+    for (const m of this.members) if (m.ws === ws) (this.series || this.world)?.removePlayer(m.id);
     this.members = this.members.filter((m) => m.ws !== ws);
     ws.room = null;
     ws.ids = [];
-    if (!this.conns.size) { this.world = null; this.onEmpty(); return; }
+    if (!this.conns.size) { this.world = this.series = null; this.onEmpty(); return; }
     if (this.host === ws) this.host = this.members[0]?.ws || [...this.conns][0];
     if (this.world && !this.members.length) return this.stop(); // csak nézők maradtak
+    if (this.series) return this.members.length < MIN_PLAYERS ? this.stop() : this.sync();
     // Kevesebben maradtak: a fejezetet az új létszámhoz méretezzük, különben megoldhatatlan lehetne.
     if (played && this.world && !this.world.won) this.start(this.level, this.world.section, this.world);
     else this.sync();
@@ -131,7 +145,8 @@ export class Room {
       ws.send(JSON.stringify({
         t: 'room', code: this.code, share: Room.shareUrl, level: this.level, custom: this.custom, playing: !!this.world, paused: this.paused,
         host: this.host === ws, mine: ws.ids, role: ws.role, max: MAX_PLAYERS, min: MIN_PLAYERS,
-        members: this.members.map(({ id, name, color, ws: c }) => ({ id, name, color, pad: c.role === 'pad', pair: c.pair })),
+        versus: this.series?.info() || null,
+        members: this.members.map(({ id, name, color, hat, beam, ws: c }) => ({ id, name, color, hat, beam, pad: c.role === 'pad', pair: c.pair })),
         viewers: [...this.conns].filter((c) => c.role === 'view').map((c) => ({ name: c.name, me: c === ws })),
       }));
     }
@@ -148,8 +163,15 @@ export class Room {
     this.sync();
   }
 
+  startVersus(mode) {
+    Object.assign(this, { paused: '', custom: null, level: 0 });
+    this.series = new Series(mode, this.members.map((m) => m.id));
+    this.world = this.series.world;
+    this.sync();
+  }
+
   stop(finished = false) {
-    this.world = null;
+    this.world = this.series = null;
     this.paused = '';
     this.level = 0;
     this.custom = null;
@@ -161,15 +183,17 @@ export class Room {
     if (!this.world) return;
     this.tick++; // szünetben is jár, hogy a képek időzítése ne csússzon el
     if (this.paused) return;
-    this.world.step();
+    const after = this.series ? this.series.step() : this.world.step();
     for (const e of this.world.events) this.sounds.add(e);
+    if (after === 'end') return this.stop();
+    if (after === 'next') { this.world = this.series.next(this.members.map((m) => m.id)); this.sync(); }
     if (this.world.won && ++this.winTicks >= WIN_TICKS) {
       if (this.custom) return this.stop();
       if (this.level + 1 < LEVELS.length) this.start(this.level + 1);
       else return this.stop(true);
     }
     if (this.tick % 2 === 0) {
-      this.broadcast({ t: 's', k: this.tick, n: this.level, ev: [...this.sounds], ...this.world.snapshot() });
+      this.broadcast({ t: 's', k: this.tick, n: this.series ? this.series.n : this.level, ev: [...this.sounds], ...(this.series || this.world).snapshot() });
       this.sounds.clear();
     }
   }
@@ -191,14 +215,14 @@ const handlers = {
   // Második játékos ugyanazon a billentyűzeten.
   second(ws, m) {
     if (!ws.room || ws.ids.length !== 1 || ws.role !== 'play') return;
-    if (!ws.room.add(ws, m.name)) fail(ws, 'Megtelt a szoba.');
+    if (!ws.room.add(ws, m.name, m.look)) fail(ws, 'Megtelt a szoba.');
   },
   role(ws, m) {
     if (ws.room && !ws.room.world && !ws.room.setRole(ws, m.role, m.pair)) fail(ws, 'Ehhez most nincs hely a szobában.');
   },
   input(ws, m) {
     const id = ws.ids[m.s === 1 ? 1 : 0];
-    if (id && Number.isInteger(m.b)) ws.room?.world?.setInput(id, m.b);
+    if (id && Number.isInteger(m.b)) (ws.room?.series || ws.room?.world)?.setInput(id, m.b);
   },
   respawn(ws, m) {
     const id = ws.ids[m.s === 1 ? 1 : 0];
@@ -210,9 +234,25 @@ const handlers = {
   flare(ws, m) {
     const id = ws.ids[m.s === 1 ? 1 : 0];
     if (!id || !ws.room?.world || Date.now() - (ws.lastFlare || 0) < 300) return;
+    if (ws.room.paused || ws.room.world.flare(id) === false) return;
     ws.lastFlare = Date.now();
-    ws.room.world.flare(id);
     ws.room.broadcast({ t: 'flare', id });
+  },
+  emote(ws, m) {
+    const id = ws.ids[m.s === 1 ? 1 : 0], now = Date.now();
+    if (!id || !Number.isInteger(m.e) || m.e < 0 || m.e >= EMOTE_COUNT) return;
+    ws.lastEmote ??= {};
+    if (now - (ws.lastEmote[id] || 0) < EMOTE_MS) return;
+    ws.lastEmote[id] = now;
+    ws.room.broadcast({ t: 'emote', id, e: m.e });
+  },
+  look(ws, m) {
+    const p = ws.room?.members.find((o) => o.id === ws.ids[m.s === 1 ? 1 : 0]);
+    if (m.s !== 1) ws.look = cleanLook(m.look);
+    if (!p) return;
+    const [want, hat, beam] = cleanLook(m.look), used = ws.room.members.some((o) => o !== p && o.color === want);
+    Object.assign(p, { color: used ? p.color : want, hat, beam });
+    ws.room.sync();
   },
   // Bármelyik játékos (vagy a házigazda) megállíthatja és folytathatja.
   pause(ws, m) {
@@ -225,6 +265,7 @@ const handlers = {
     const room = ws.room;
     if (!room || room.host !== ws || room.world) return;
     if (room.members.length < MIN_PLAYERS) return fail(ws, 'Legalább ketten kelletek hozzá.');
+    if (m.versus !== undefined) { if (isGame(m.versus)) room.startVersus(m.versus); return; }
     if (m.custom !== undefined) {
       if (decode(m.custom)?.mode !== 'duo') return fail(ws, 'Ez a pályakód hibás.');
       room.custom = m.custom;
@@ -235,7 +276,7 @@ const handlers = {
   // A jelenlegi fejezetet kezdi újra, nem az egész pályát.
   restart(ws) {
     const room = ws.room;
-    if (room?.host !== ws || !room.world || room.world.won) return;
+    if (room?.host !== ws || !room.world || room.world.won || room.series) return;
     room.world.falls++;
     room.start(room.level, room.world.section, room.world);
   },

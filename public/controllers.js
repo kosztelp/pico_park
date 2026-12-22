@@ -92,7 +92,7 @@ export const controllers = {
       if (!d || !m || typeof m !== 'object') return;
       d.seen = Date.now();
       if (Number.isInteger(m.b)) this.press(d, m.b & 7);
-      if (m.a === 'flare' || m.a === 'respawn' || m.a === 'pause') this.on.action?.(m.a, d.slot);
+      if (m.a === 'flare' || m.a === 'respawn' || m.a === 'pause' || m.a === 'emote') this.on.action?.(m.a, d.slot, m.e);
       if (m.slot === 0 || m.slot === 1) this.assign(d, m.slot);
     });
     const gone = () => { if (d) this.remove(d); };
@@ -114,8 +114,8 @@ export const controllers = {
       if (!d) { d = { index: p.index, name: `${p.index + 1}. kontroller`, bits: 0, was: {} }; this.add(d); }
       const left = x < -0.4 || on(14), right = x > 0.4 || on(15);
       this.press(d, (left && !right ? LEFT : 0) | (right && !left ? RIGHT : 0) | (on(0) || on(1) ? JUMP : 0));
-      for (const [name, now] of [['flare', on(2) || on(3)], ['respawn', on(8)], ['pause', on(9)]]) {
-        if (now && !d.was[name]) this.on.action?.(name, d.slot);
+      for (const [name, now] of [['flare', on(2) || on(3)], ['respawn', on(8)], ['pause', on(9)], ['emote1', on(4)], ['emote4', on(5)]]) {
+        if (now && !d.was[name]) this.on.action?.(name.replace(/\d/, ''), d.slot, +name.slice(5) || undefined);
         d.was[name] = now;
       }
     }

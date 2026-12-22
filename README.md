@@ -38,6 +38,16 @@ A „Telefon vagy kontroller csatlakoztatása” gomb QR-kódot mutat: a beolvas
 USB-s és Bluetooth-kontroller is használható (ugrás A, trükk X, vissza a mécseshez Select).
 A telefon közvetlenül (WebRTC) küldi a gombokat, a két eszköz a PeerJS ingyenes, nyilvános szolgáltatásán át talál egymásra.
 
+## Egymás ellen
+
+Négy rövid játék arénákban (`public/shared/versus.js`): Parázslopás, Forró parázs, Ki marad fent? és Verseny, vagy vegyesen. Ketten egy gépen vagy
+szobában 2–6 játékossal; aki előbb nyer 3 kört, az a bajnok. A felvillanás gombja itt lök. A versenypálya minden alkalommal más sorrendben áll össze.
+
+## Kinézet és emote-ok
+
+A csillagokért színek, kalapok és fénycsóvák nyílnak meg a „Lámpásom” menüben (`public/look.js`). Emote: a mosolygós ikon vagy a Q, közvetlenül az 1–8 billentyű
+(2. játékosnak a számbillentyűzet), kontrolleren LB és RB.
+
 ## Szünet
 
 A jobb felső ikon, a P billentyű vagy a kontroller Start gombja. Szobában mindenkinél megáll a játék, és bármelyik játékos folytathatja.

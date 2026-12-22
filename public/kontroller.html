@@ -6,8 +6,8 @@
 <meta name="theme-color" content="#14283a">
 <meta name="mobile-web-app-capable" content="yes">
 <title>Pislák kontroller</title>
-<link rel="stylesheet" href="style.css?v=f0e3af0fd1">
-<script type="importmap">{"imports":{"./client.js":"./client.js?v=f0e3af0fd1","./kontroller.js":"./kontroller.js?v=f0e3af0fd1","./controllers.js":"./controllers.js?v=f0e3af0fd1","./view.js":"./view.js?v=f0e3af0fd1","./qr.js":"./qr.js?v=f0e3af0fd1","./stick.js":"./stick.js?v=f0e3af0fd1","./shared/sim.js":"./shared/sim.js?v=f0e3af0fd1","./shared/maps.js":"./shared/maps.js?v=f0e3af0fd1","./shared/levels.js":"./shared/levels.js?v=f0e3af0fd1","./shared/solo.js":"./shared/solo.js?v=f0e3af0fd1","./shared/score.js":"./shared/score.js?v=f0e3af0fd1","./shared/custom.js":"./shared/custom.js?v=f0e3af0fd1","./shared/room.js":"./shared/room.js?v=f0e3af0fd1","./editor.js":"./editor.js?v=f0e3af0fd1","./net.js":"./net.js?v=f0e3af0fd1"}}</script>
+<link rel="stylesheet" href="style.css?v=3c40826ff3">
+<script type="importmap">{"imports":{"./client.js":"./client.js?v=3c40826ff3","./kontroller.js":"./kontroller.js?v=3c40826ff3","./controllers.js":"./controllers.js?v=3c40826ff3","./view.js":"./view.js?v=3c40826ff3","./qr.js":"./qr.js?v=3c40826ff3","./stick.js":"./stick.js?v=3c40826ff3","./look.js":"./look.js?v=3c40826ff3","./shared/sim.js":"./shared/sim.js?v=3c40826ff3","./shared/maps.js":"./shared/maps.js?v=3c40826ff3","./shared/levels.js":"./shared/levels.js?v=3c40826ff3","./shared/solo.js":"./shared/solo.js?v=3c40826ff3","./shared/score.js":"./shared/score.js?v=3c40826ff3","./shared/custom.js":"./shared/custom.js?v=3c40826ff3","./shared/versus.js":"./shared/versus.js?v=3c40826ff3","./shared/room.js":"./shared/room.js?v=3c40826ff3","./editor.js":"./editor.js?v=3c40826ff3","./net.js":"./net.js?v=3c40826ff3"}}</script>
 <script>
 // Ha indulás közben hiba van: egyszer mindent frissen letöltünk, és újratöltjük a lapot. Ha így sem megy, kiírjuk.
 addEventListener('error', async (e) => {
@@ -54,6 +54,7 @@ svg{width:44px;height:44px;fill:currentColor}#mid svg{width:28px;height:28px}
   </div>
   <button type="button" id="padStyle"></button>
   <button type="button" class="fullBtn icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="in" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="out" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg></button>
+  <button type="button" class="icon" id="emoteBtn" aria-label="Emote" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM8.5 9v1.5M15.5 9v1.5M8 14a4.5 4.5 0 0 0 8 0"/></svg></button>
   <button type="button" class="icon" data-a="pause" aria-label="Szünet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg></button>
   <span id="state" role="status">Kapcsolódás…</span>
 </header>
@@ -65,7 +66,8 @@ svg{width:44px;height:44px;fill:currentColor}#mid svg{width:28px;height:28px}
   </div>
   <button type="button" id="jump"><svg viewBox="0 0 24 24"><path d="M12 6l8 11H4z"/></svg>Ugrás</button>
 </main>
+<div id="emotes" role="group" aria-label="Emote-ok" hidden></div>
 <div id="rotate" role="alert"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="15" y="5" width="18" height="38" rx="4"/></svg><strong>Fordítsd el a telefont!</strong><button class="primary" id="turn" type="button">Teljes képernyő elforgatva</button><p>Fekvő helyzetben lehet játszani. Ha a telefon nem fordítja el a képet, nyomd meg a gombot, és tartsd úgy, hogy a telefon teteje balra nézzen.</p></div>
-<script type="module" src="kontroller.js?v=f0e3af0fd1"></script>
+<script type="module" src="kontroller.js?v=3c40826ff3"></script>
 </body>
 </html>

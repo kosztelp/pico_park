@@ -96,9 +96,9 @@ export function pieces(rows) {
 
 // Egy fejezet alaprajza a levels.js formátumában.
 export const margin = (mode) => (mode === 'duo' ? 7 : 4); // ennyi talaj van a rács előtt
-function make(chapter, mode) {
-  const { rows } = chapter, x0 = margin(mode), w = rows[0].length;
-  const s = { solids: [[0, G, x0, 3], [x0 + w, G, 2, 3]], water: [], w: x0 + w + 2, echoes: 2 };
+export function make(chapter, mode, x0 = margin(mode), tail = 2) {
+  const { rows } = chapter, w = rows[0].length;
+  const s = { solids: [[0, G, x0, 3], [x0 + w, G, tail, 3]].filter((o) => o[2]), water: [], w: x0 + w + tail, echoes: 2 };
   const add = (key, v) => { (s[key] ??= []).push(v); };
   for (let c = 0; c < w; c++) {
     if (SOLID.includes(rows[ROWS - 1][c])) continue;

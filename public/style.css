@@ -74,20 +74,20 @@ canvas.qr{position:static;inset:auto;width:132px;height:132px;flex:none;border-r
 #copy,#second,.slim,.quiet,#newSolo,#newDuo{display:flex;align-items:center;justify-content:center;gap:10px}
 .c0{color:#ffc25c}.c1{color:#ff8f78}.c2{color:#8ec9ff}
 #modes{display:grid;gap:10px;margin-top:10px}
-#modes button{display:flex;align-items:center;gap:18px;min-height:84px;padding:8px 18px;border-radius:16px;text-align:left}
+#modes button{display:flex;align-items:center;gap:18px;min-height:74px;padding:8px 18px;border-radius:16px;text-align:left}
 #modes button>span:last-child{display:grid}
 #modes strong{font-size:25px;font-weight:800;line-height:1.15}#modes small,.way small{color:var(--dim);font-size:16px;line-height:1.25}
 #modes button:hover{border-color:var(--ember)}
 .who{width:88px;flex:none;display:flex;justify-content:center;align-items:flex-end;gap:5px}
 .who svg{width:35px;height:40px;transition:transform .15s}
 .who .wave{width:14px;height:24px;margin-bottom:6px;fill:none;stroke:var(--dim);stroke-width:2;stroke-linecap:round}
-#modes button:hover svg:not(.wave){transform:translateY(-4px)}
-#tools{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#modes button:hover svg:not(.wave,.bolt,.flip){transform:translateY(-4px)}
+#tools{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
 #tools button{display:grid;justify-items:center;gap:2px;padding:10px 4px;border-color:transparent;background:none;color:var(--dim);font-size:16px;line-height:1.2}
 #tools button:hover{background:#1f3b4e;color:var(--text)}#tools .ic{width:28px;height:28px}
 .head{display:flex;align-items:center;gap:14px}.head .back{flex:none;width:46px;min-height:46px;padding:0;display:grid;place-items:center;margin-left:-6px}
 #menuFull{position:fixed;z-index:2;top:max(14px,var(--st));right:max(14px,var(--sr));width:46px;min-height:46px;padding:0;background:#14283ac0}#menuFull.away{display:none}
-#online h2,#help h2,#soloMenu h2,#shop h2{font-size:46px;letter-spacing:0}#online,#shop{justify-content:safe center}
+#online h2,#help h2,#soloMenu h2,#shop h2,#versus h2,#look h2{font-size:46px;letter-spacing:0}#online,#shop{justify-content:safe center}
 .roleLabel{color:var(--dim);font-size:16px;margin-top:8px}.roles{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 .roles button{display:grid;justify-items:center;gap:2px;padding:8px 2px;font-size:15px;line-height:1.15}.roles [aria-pressed=true]{border-color:var(--ember);color:var(--ember)}
 .roleHelp{color:var(--dim);font-size:16px;line-height:1.3;min-height:2.6em}
@@ -105,7 +105,7 @@ html{overscroll-behavior:none}body{touch-action:manipulation}canvas{touch-action
 @media(pointer:coarse){.keys,.kb,#second{display:none}.touchKeys{display:block}}
 @media(max-width:700px){:where(html:not(.turned)) #hud{flex-direction:column;gap:6px}:where(html:not(.turned)) #hudText{font-size:15px}:where(html:not(.turned)) #hudText strong{font-size:20px}:where(html:not(.turned)) h1{font-size:68px}:where(html:not(.turned)) .screen{padding-inline:24px}}
 @media(max-width:480px){:where(html:not(.turned)) #hudBtns{flex-wrap:wrap}:where(html:not(.turned)) #touch div{gap:7px}:where(html:not(.turned)) #touch button{width:66px}:where(html:not(.turned)) #touch button[data-a],:where(html:not(.turned)) #touch button[data-a]:not(.big){width:46px;height:54px}:where(html:not(.turned)) #touch #trick.big{width:68px}}
-@media(max-height:480px){#home h1{font-size:44px}#home{gap:6px;padding-block:12px}#home .lead{display:none}#modes{gap:7px;margin-top:0}#modes button{min-height:62px;padding:4px 14px}#modes strong{font-size:21px}#modes small{font-size:15px}.who svg{width:29px;height:33px}#tools button{padding:4px;min-height:44px}#tools .ic{width:24px;height:24px}#menuFull{top:10px}#hud{flex-direction:row!important;padding:8px max(14px,var(--sr)) 0 max(14px,var(--sl))}#hudText{max-width:46vw}#hudText{font-size:14px;line-height:1.2}#hudText strong{font-size:18px}.screen{justify-content:flex-start!important}}
+@media(max-height:480px){#home h1{font-size:44px}#home{gap:6px;padding-block:12px}#home .lead{display:none}#modes{gap:7px;margin-top:0;grid-template-columns:1fr 1fr}#modes small{display:none}#modes .who{width:58px;gap:2px}#modes .who svg{width:24px;height:27px}#modes .who .wave,#modes .who .bolt{width:9px;height:18px}#modes button{gap:8px;padding:4px 8px!important;min-height:62px;padding:4px 14px}#modes strong{font-size:19px}#modes small{font-size:15px}.who svg{width:29px;height:33px}#tools button{padding:4px;min-height:44px}#tools .ic{width:24px;height:24px}#menuFull{top:10px}#hud{flex-direction:row!important;padding:8px max(14px,var(--sr)) 0 max(14px,var(--sl))}#hudText{max-width:46vw}#hudText{font-size:14px;line-height:1.2}#hudText strong{font-size:18px}.screen{justify-content:flex-start!important}}
 #shop h3,#edSettings h3{margin:10px 0 0;font-size:20px;font-weight:800}
 #shopList{list-style:none;margin:0;padding:0;display:grid;gap:18px}#shopList li{display:grid;gap:6px}#shopList li>div:first-child{display:flex;justify-content:space-between;align-items:center}
 #shopList small,#shopGift small{color:var(--dim);font-size:16px}#shopList .row{flex-wrap:wrap;gap:6px}#shopList button{min-height:42px;padding:4px 12px;font-size:16px}#shopList .quiet{padding:4px 6px}
@@ -139,3 +139,16 @@ body.pad #touch button[data-k]{width:104px;height:104px}body.pad #touch #trick{w
 .turned #hud{padding:8px max(14px,var(--sr)) 0 max(14px,var(--sl))}.turned #hudText{max-width:46vh;font-size:14px;line-height:1.2}.turned #hudText strong{font-size:18px}
 .turned #toast{bottom:9vw;max-width:min(90vh,620px)}
 .turned #pause>div{gap:7px;padding:14px 20px}.turned #pause h2{font-size:32px}.turned #pause button{min-height:42px;padding-block:3px}
+.who .bolt{width:15px;height:24px;margin-bottom:6px;fill:var(--ember)}.who .flip{transform:scaleX(-1)}
+.touchKeys.inline{display:none;font-size:inherit}@media(pointer:coarse){.touchKeys.inline{display:inline}span.kb{display:none}}
+#games{display:grid;gap:8px}#games button{display:grid;text-align:left;padding:9px 14px;line-height:1.25}#games strong{font-size:20px;font-weight:800}#games small{color:var(--dim);font-size:15px}
+#games [aria-pressed=true]{border-color:var(--ember)}#games [aria-pressed=true] strong{color:var(--ember)}
+.roles.two{grid-template-columns:1fr 1fr}.roles.two button{place-items:center}#look h3{margin:8px 0 0;font-size:20px;font-weight:800}
+#lookTop{display:flex;align-items:center;gap:16px}#lookView{position:static;inset:auto;width:150px;height:130px;flex:none;border-radius:16px;background:#1b3a52}
+.picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:7px}
+.picks button{display:grid;justify-items:center;align-content:space-between;gap:2px;padding:6px 2px;font-size:13px;line-height:1.1;min-height:88px}.picks canvas{position:static;inset:auto;width:52px;height:52px}
+.picks [aria-pressed=true]{border-color:var(--ember);color:var(--ember)}.picks .locked{color:var(--dim);border-style:dashed}.picks .locked canvas{opacity:.35}
+#emotes{position:fixed;z-index:4;top:max(66px,calc(var(--st) + 60px));right:max(14px,var(--sr));display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:8px;background:#14283af0;border:2px solid var(--line);border-radius:16px}
+#emotes button{width:74px;height:54px;padding:0;display:grid;place-items:center;font-size:17px;font-weight:800;touch-action:none}#emotes canvas{position:static;inset:auto;width:36px;height:36px;pointer-events:none}
+#board{display:flex;flex-wrap:wrap;gap:2px 12px;font-variant-numeric:tabular-nums}#board span{display:flex;align-items:center;gap:5px}#board i{width:13px;height:14px;border-radius:5px}#board b{color:var(--ember);letter-spacing:1px;font-size:.8em}#board .out{opacity:.45;text-decoration:line-through}
+#members .face{position:static;inset:auto;width:44px;height:46px;border-radius:10px;background:#1b3a52}.picks canvas{border-radius:10px}

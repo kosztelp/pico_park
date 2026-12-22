@@ -431,7 +431,7 @@ export class World {
     for (const p of byX) {
       const dir = dirOf(p);
       if (dir) p.face = dir;
-      const target = dir * WALK - (this.windy(p) ? WIND : 0);
+      const target = dir * WALK * (p.slow || 1) - (this.windy(p) ? WIND : 0);
       const acc = p.support && this.ice.some((l) => this.stands(p, l)) ? ICE_ACC : ACC;
       p.vx += Math.max(-acc, Math.min(acc, target - p.vx));
       const before = p.x;
