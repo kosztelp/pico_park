@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <title>Pislák</title>
 <!-- GitHub Pages belépő: a játék a public mappában van. -->
-<script>location.replace('public/' + location.search + location.hash)</script>
+<!-- Letöltött fájlként a böngésző letiltja a kódot, ezért onnan az online játékra visszük. -->
+<script>location.replace((location.protocol === 'file:' ? 'https://kosztelp.github.io/pico_park/public/' : 'public/') + location.search + location.hash)</script>
 <a href="public/">Pislák indítása</a>
 </html>
