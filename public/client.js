@@ -2,6 +2,9 @@ import { fullButtons, toggleFull } from './view.js';
 import { LEVELS, WORLDS, buildLevel } from './shared/levels.js';
 import { World, T, TICK_MS, PW, PH, LEFT, RIGHT, JUMP, SMALL } from './shared/sim.js';
 import { SOLO_LEVELS, SOLO_WORLDS, SoloWorld, TRICK } from './shared/solo.js';
+import { CAREFUL, FAST, FINISHED, MAX_FALLS, count, parFor, record } from './shared/score.js';
+import { decode, idOf, toLevel } from './shared/custom.js';
+import { editor } from './editor.js';
 import { drawQr } from './qr.js';
 import { stick } from './stick.js';
 import { controllers } from './controllers.js';
@@ -18,6 +21,8 @@ const store = { get(k) { try { return localStorage.getItem(k); } catch { return 
 // ---------- hálózat ----------
 const levels = () => (alone() ? SOLO_LEVELS : LEVELS);
 const alone = () => !!solo && !solo.duo;
+const CUSTOM = -2; // saját pálya sorszáma
+const customNow = () => (solo ? solo.custom : room?.custom ? decode(room.custom) : null);
 const send = (m) => { if (solo) localSend(m); else if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
 
 let retry = 0;
@@ -56,8 +61,12 @@ function receive(m) {
   if (m.t === 's') {
     const now = performance.now(), o = now - m.k * TICK_MS;
     offset = offset === null || Math.abs(o - offset) > 1000 ? o : Math.min(offset + 0.1, o);
-    if (m.n !== levelIdx || m.z !== size) setLevel(m.n, m.z);
+    if (m.n !== levelIdx || m.z !== size) {
+      if (m.n !== levelIdx) onlineFrom = m.c ? null : m.n; // aki közben csatlakozott, annak nem számít
+      setLevel(m.n, m.z);
+    }
     if (m.c !== chapter) setChapter(m.c);
+    if (m.w && !winAt) finish(online, 'pislak-online', m.tm, m.fa, onlineFrom === m.n);
     winAt = m.w ? winAt || now : 0;
     m.ev.forEach(sound);
     buf.push(m);
@@ -80,17 +89,31 @@ function receive(m) {
   }
 }
 
+const parNow = () => (levelIdx === CUSTOM ? customPar : parFor(alone(), levelIdx, size));
+let customPar;
+// A pálya végén: csillagok és rekord. whole: az elejétől játszotta-e.
+let result = null, onlineFrom = null;
+function finish(save, key, ticks, falls, whole = true) {
+  const time = Math.round(ticks / 6) / 10, par = parNow();
+  if (levelIdx === CUSTOM) { save = customSave; key = 'pislak-palya-eredmeny'; }
+  result = whole ? record(save, levelIdx === CUSTOM ? idOf(customNow()) : levelIdx, { time, falls, par }) : null;
+  if (whole) store.set(key, JSON.stringify(save));
+}
+
 function setLevel(n, z) {
   levelIdx = n;
   size = z;
-  level = buildLevel(levels()[n], z);
+  const own = n === CUSTOM ? customNow() : null, def = own ? toLevel(own) : levels()[n];
+  customPar = own?.time || undefined;
+  level = buildLevel(def, z);
+  level.theme = def.theme;
   chapter = -1;
-  if (!solo) store.set('pislak-szint', n);
+  if (!solo && !own) store.set('pislak-szint', n);
   buf = [];
   winAt = 0;
   camX = 0;
   split = null;
-  $('lvName').textContent = `${n + 1}. ${levels()[n].name}`;
+  $('lvName').textContent = own ? own.name : `${n + 1}. ${def.name}`;
 }
 
 function setChapter(c) {
@@ -112,7 +135,7 @@ function showTrick() {
   const label = mode === 'echo' ? (solo.world.rec ? 'Állj' : 'Felvétel')
     : mode === 'zsugor' ? (solo.world.me.small ? 'Megnő' : 'Összemegy')
       : { flip: 'Fordít', valt: 'Vált', csere: 'Csere', ido: 'Megállít' }[mode || level?.sections[chapter]?.trick] || '';
-  $('trick').hidden = mode === 'twin';
+  $('trick').hidden = mode === 'twin' || (alone() && !!level && !mode);
   $('trick').classList.toggle('big', !!label);
   if ($('trick').lastElementChild.textContent !== label) {
     $('trick').lastElementChild.textContent = label;
@@ -126,14 +149,23 @@ function showTrick() {
 let solo = null; // {duo, world, n, last, acc, prev, cur, winTicks, bits, pulse}
 const load = (key) => { try { return JSON.parse(store.get(key)) || {}; } catch { return {}; } };
 const saved = { solo: load('pislak-egyedul'), duo: load('pislak-ketten') };
-for (const p of Object.values(saved)) p.best ??= {}; // pálya → legjobb idő mp-ben
+const online = load('pislak-online'), customSave = load('pislak-palya-eredmeny');
+for (const p of [saved.solo, saved.duo, online, customSave]) {
+  p.best ??= {}; // pálya → legjobb idő mp-ben
+  if (!p.stars) { // a csillagok előtti mentésből is jár, ami biztos
+    p.stars = {};
+    for (const [n, t] of Object.entries(p.best)) p.stars[n] = FINISHED | (t <= parFor(p === saved.solo, n) ? FAST : 0);
+  }
+}
 
-function startLocal(duo, n, section = 0, time = 0) {
+function startLocal(duo, n, section = 0, time = 0, falls = 0, custom = null, back = '') {
   if (ws) { ws.onclose = ws.onmessage = null; ws.close(); ws = null; }
   retry = 0;
-  const world = duo ? new World(n, [1, 2], { section }) : new SoloWorld(SOLO_LEVELS[n], section);
-  world.time = time;
-  solo = { duo, n, world, last: performance.now(), acc: 0, winTicks: 0, bits: [0, 0], pulse: 0 };
+  const def = custom ? toLevel(custom) : (duo ? LEVELS : SOLO_LEVELS)[n];
+  const world = duo ? new World(def, [1, 2], { section }) : new SoloWorld(def, section);
+  Object.assign(world, { time, falls });
+  const whole = custom ? !section && !time && !falls ? true : !!solo?.whole : true; // saját pályát középről is lehet próbálni
+  solo = { duo, n, custom, back, whole, world, last: performance.now(), acc: 0, winTicks: 0, bits: [0, 0], pulse: 0 };
   solo.prev = solo.cur = world.snapshot();
   room = { solo: true, playing: true, host: true, mine: duo ? [1, 2] : [1], max: 1, min: 1, members: [
     { id: 1, name: duo ? '1' : '', color: 0 }, { id: 2, name: duo ? '2' : '', color: duo ? 1 : 3 },
@@ -148,8 +180,9 @@ function startLocal(duo, n, section = 0, time = 0) {
 }
 function stopLocal() { if (solo) { solo = null; room = null; levelIdx = -1; } }
 function saveLocal() {
+  if (solo.custom) return;
   const key = solo.duo ? 'duo' : 'solo';
-  Object.assign(saved[key], { level: solo.n, section: solo.world.section, time: solo.world.time });
+  Object.assign(saved[key], { level: solo.n, section: solo.world.section, time: solo.world.time, falls: solo.world.falls });
   store.set(solo.duo ? 'pislak-ketten' : 'pislak-egyedul', JSON.stringify(saved[key]));
 }
 function localSend(m) {
@@ -158,9 +191,15 @@ function localSend(m) {
   if (m.t === 'flare') {
     if (!duo) { if (w.mode !== 'twin') solo.pulse = 2; } else { w.flare(m.s + 1); flares.set(m.s + 1, performance.now()); sound('flare'); }
   }
-  if (m.t === 'respawn') w.respawn(m.s + 1);
-  if (m.t === 'restart' && !w.won) startLocal(duo, solo.n, w.section, w.time);
-  if (m.t === 'lobby') { stopLocal(); openMenu(duo); }
+  if (m.t === 'respawn' && !w.won) { w.falls++; w.respawn(m.s + 1); }
+  if (m.t === 'restart' && !w.won) startLocal(duo, solo.n, w.section, w.time, w.falls + 1, solo.custom, solo.back);
+  if (m.t === 'lobby') leaveLocal();
+}
+// Vissza oda, ahonnan a játék indult.
+function leaveLocal(time = 0) {
+  const { duo, custom, back, world } = solo;
+  stopLocal();
+  if (custom) workshop.done(back, custom, time, world.section); else openMenu(duo);
 }
 function localFrame(now) {
   // Álló telefonon az elforgatásra várunk, addig áll a játék.
@@ -170,7 +209,7 @@ function localFrame(now) {
   while (solo.acc >= TICK_MS) {
     solo.acc -= TICK_MS;
     const { duo, n, world: w } = solo;
-    if (duo) { w.setInput(1, solo.bits[0]); w.setInput(2, solo.bits[1]); w.time++; }
+    if (duo) { w.setInput(1, solo.bits[0]); w.setInput(2, solo.bits[1]); }
     else w.setInput(1, solo.bits[0] | (solo.pulse > 0 ? TRICK : 0));
     if (solo.pulse > -1) solo.pulse--;
     w.step();
@@ -179,11 +218,11 @@ function localFrame(now) {
     if (w.won) {
       if (!solo.winTicks++) {
         winAt = now;
-        const { best } = saved[duo ? 'duo' : 'solo'];
-        best[n] = Math.min(best[n] ?? Infinity, Math.round(w.time / 60));
+        finish(saved[duo ? 'duo' : 'solo'], duo ? 'pislak-ketten' : 'pislak-egyedul', w.time, w.falls, solo.whole);
         saveLocal();
       }
-      if (solo.winTicks > 210) {
+      if (solo.winTicks > 300) {
+        if (solo.custom) { leaveLocal(solo.whole ? Math.round(w.time / 6) / 10 : 0); return null; }
         if (levels()[n + 1]) { startLocal(duo, n + 1); return localFrame(now); }
         stopLocal();
         openMenu(duo);
@@ -197,28 +236,43 @@ function localFrame(now) {
   showTrick();
   return mix(solo.prev, solo.cur, solo.acc / TICK_MS);
 }
-const clockText = (t) => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+const clockText = (t, fine) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}${fine ? `,${Math.floor(t * 10 + 1e-6) % 10}` : ''}`;
+// Három kis csillag a listákba.
+function starRow(mask) {
+  const box = document.createElement('span');
+  box.className = 'stars';
+  box.role = 'img';
+  box.ariaLabel = `${count(mask)} csillag a 3-ból`;
+  box.innerHTML = [FINISHED, CAREFUL, FAST].map((bit) => `<svg viewBox="0 0 24 24" aria-hidden="true"${mask & bit ? ' class="on"' : ''}><path d="M12 2.5l2.9 6.2 6.7.8-5 4.6 1.4 6.7-6-3.4-6 3.4 1.4-6.7-5-4.6 6.7-.8z"/></svg>`).join('');
+  return box;
+}
 function openMenu(duo) {
   $('soloMenu').hidden = false;
   showUI();
   const list = duo ? LEVELS : SOLO_LEVELS, worlds = duo ? WORLDS : SOLO_WORLDS, per = duo ? 6 : 4;
   const p = saved[duo ? 'duo' : 'solo'];
+  const sum = (from, to) => list.slice(from, to).reduce((a, _, i) => a + count(p.stars[from + i] || 0), 0);
   $('menuTitle').textContent = duo ? 'Ketten' : 'Egyedül';
+  $('menuStars').textContent = `${sum(0)} csillag a ${list.length * 3}-ból. Egy pályán háromért: érj végig, legfeljebb ${MAX_FALLS} bukással, és a célidőn belül. Külön nekifutásból is összeszedheted.`;
   $('menuLead').textContent = !duo ? 'Nincs, aki segítsen. Csak az árnyékod, az ikred és a feje tetejére állt világ.'
     : coarse.matches ? 'Az egyik játékos az érintőgombokkal játszik, a másiknak kontroller vagy egy másik telefon kell.'
       : '1. játékos: A, D, W, felvillanás E, vissza a mécseshez R. 2. játékos: nyilak, felvillanás pont, vissza a mécseshez kötőjel.';
   const at = list[p.level] ? p.level : 0;
   const inside = list[at].sections[p.section] && p.section > 0;
   $('soloGo').textContent = p.level === undefined ? 'Kezdés' : `Folytatás: ${at + 1}. pálya, ${(inside ? p.section : 0) + 1}. fejezet`;
-  $('soloGo').onclick = () => { audio(); startLocal(duo, at, inside ? p.section : 0, inside ? p.time || 0 : 0); };
+  $('soloGo').onclick = () => { audio(); startLocal(duo, at, inside ? p.section : 0, inside ? p.time || 0 : 0, inside ? p.falls || 0 : 0); };
   $('soloList').replaceChildren(...worlds.flatMap((name, k) => {
     const h = document.createElement('h3'), box = document.createElement('div');
-    h.textContent = name;
+    const got = document.createElement('small');
+    got.textContent = `${sum(k * per, k * per + per)}/${per * 3}`;
+    h.append(name, got);
     list.slice(k * per, k * per + per).forEach((l, i) => {
       const n = k * per + i, b = document.createElement('button'), t = document.createElement('small');
       b.type = 'button';
       b.append(`${n + 1}. ${l.name}`, t);
-      if (p.best[n] !== undefined) t.textContent = `✓ ${clockText(p.best[n])}`;
+      if (p.best[n] !== undefined) t.append(clockText(p.best[n], true));
+      t.append(starRow(p.stars[n] || 0));
+      b.title = `Célidő: ${clockText(parFor(!duo, n))}`;
       b.onclick = () => { audio(); startLocal(duo, n); };
       box.append(b);
     });
@@ -237,7 +291,7 @@ function toast(text, ms = 4000) {
 }
 
 function showUI() {
-  const overlay = !$('soloMenu').hidden || !$('ctrl').hidden;
+  const overlay = !$('soloMenu').hidden || !$('ctrl').hidden || !$('shop').hidden || !$('edit').hidden;
   $('home').hidden = !!room || overlay;
   $('lobby').hidden = !room || room.playing || overlay;
   $('hud').hidden = !room?.playing;
@@ -249,6 +303,7 @@ function showUI() {
   $('restart').hidden = $('toLobby').hidden = !room.host;
   $('toLobby').textContent = room.solo ? 'Menü' : 'Lobbi';
   if (room.solo) return;
+  labelLevels();
   showInvite();
   $('roomCode').textContent = room.code;
   $('members').replaceChildren(...room.members.map((p) => {
@@ -268,6 +323,42 @@ function showUI() {
   $('second').hidden = room.mine.length > 1 || room.members.length >= room.max;
   document.querySelectorAll('.p2').forEach((e) => { e.hidden = room.mine.length < 2; });
   $('waitMsg').textContent = !enough ? 'Még legalább egy játékos kell az induláshoz.' : room.host ? '' : 'A házigazda indítja a játékot.';
+}
+
+// ---------- pályaszerkesztő ----------
+const workshop = editor({
+  store, toast, showUI, starRow, clockText, text, results: customSave,
+  audio: () => audio(), coarse: () => coarse.matches,
+  base: () => (isLocal(location.host) ? PAGES : new URL('.', location.href).href),
+  play: (custom, back, section) => startLocal(custom.mode === 'duo', CUSTOM, section, 0, 0, custom, back),
+  width: (shot) => (shot.built ??= buildLevel(shot.def, shot.size)).w,
+  draw(shot, now, scale, vw, vh, x, y, over) {
+    g.setTransform(scale, 0, 0, scale, 0, 0);
+    still(shot, now, vw, vh, x, y);
+    g.translate(-x, -y);
+    over(g);
+  },
+  // Kivágott kép a pálya egy pontjáról; a fő vászonra rajzol, amit a következő képkocka úgyis felülír.
+  picture(def, snap, size, cx, cy, span) {
+    const px = 88, c = document.createElement('canvas');
+    c.width = c.height = px;
+    g.setTransform(px / span, 0, 0, px / span, 0, 0);
+    plain = true;
+    still({ def, snap, size }, 400, span, span, cx - span / 2, cy - span / 2);
+    plain = false;
+    c.getContext('2d').drawImage(canvas, 0, 0, px, px, 0, 0, px, px);
+    return c;
+  },
+});
+let plain = false; // díszlet nélkül, az ikonokhoz
+// Álló pálya rajza a megadott kamerával.
+function still(shot, now, vw, vh, x, y) {
+  const old = [level, camX, camY];
+  level = shot.built ??= buildLevel(shot.def, shot.size);
+  level.theme = shot.def.theme;
+  [camX, camY] = [x, y];
+  drawView(shot.snap, now, vw, vh);
+  [level, camX, camY] = old;
 }
 
 const inviteLink = () => `${room.share ? `${room.share}/` : new URL('.', location.href).href}?szoba=${room.code}`;
@@ -349,9 +440,22 @@ $('soloBack').onclick = () => { $('soloMenu').hidden = true; showUI(); };
 WORLDS.forEach((name, k) => {
   const group = document.createElement('optgroup');
   group.label = name;
-  LEVELS.slice(k * 6, k * 6 + 6).forEach((l, i) => group.append(new Option(`${k * 6 + i + 1}. ${l.name}`, k * 6 + i)));
+  LEVELS.slice(k * 6, k * 6 + 6).forEach((l, i) => group.append(new Option('', k * 6 + i)));
   $('level').append(group);
 });
+function labelLevels() {
+  const own = workshop.duoLevels(), group = $('ownLevels') || document.createElement('optgroup'), chosen = $('level').value;
+  Object.assign(group, { id: 'ownLevels', label: 'Saját pályák' });
+  group.replaceChildren(...own.map((o) => new Option(o.level.name, o.code)));
+  if (own.length) $('level').append(group); else group.remove();
+  if (chosen) $('level').value = chosen;
+  if (!$('level').value) $('level').value = 0;
+  for (const o of $('level').querySelectorAll('optgroup:not(#ownLevels) option')) {
+    const n = +o.value, c = count(online.stars[n] || 0);
+    o.textContent = `${n + 1}. ${LEVELS[n].name}${c ? ` ${'★'.repeat(c)}` : ''}`;
+  }
+}
+labelLevels();
 $('level').value = LEVELS[store.get('pislak-szint')] ? store.get('pislak-szint') : 0; // ott folytatod, ahol abbahagytad
 $('name').value = store.get('pislak-nev') || '';
 $('code').value = new URLSearchParams(location.search).get('szoba')?.slice(0, 4).toUpperCase() || '';
@@ -365,7 +469,9 @@ $('homeForm').onsubmit = (e) => {
   connect({ t: 'join', code, name: myName() });
 };
 $('second').onclick = () => send({ t: 'second', name: `${($('name').value || 'Névtelen').slice(0, 10)} 2` });
-$('start').onclick = () => { send({ t: 'start', level: +$('level').value }); $('start').blur(); };
+$('start').onclick = () => {
+  const v = $('level').value;
+  send(v.startsWith('1.') ? { t: 'start', custom: v } : { t: 'start', level: +v }); $('start').blur(); };
 $('restart').onclick = (e) => { send({ t: 'restart' }); e.target.blur(); };
 $('toLobby').onclick = () => send({ t: 'lobby' });
 $('leave').onclick = () => { send({ t: 'leave' }); room = null; retry = 0; history.replaceState(null, '', location.pathname); showUI(); };
@@ -531,7 +637,7 @@ const THEMES = {
 };
 const COOP_THEMES = ['alkony', 'erdo', 'parazs', 'delibab', 'ejfel', 'vasar', 'jeg', 'ora', 'tenger', 'csillag'];
 const SOLO_THEMES = ['alkony', 'delibab', 'ejfel', 'parazs', 'erdo', 'ketvilag', 'kert', 'fu', 'ora', 'csillag'];
-const palette = () => THEMES[(alone() ? SOLO_THEMES[Math.floor(levelIdx / 4)] : COOP_THEMES[Math.floor(levelIdx / 6)]) || 'alkony'];
+const palette = () => THEMES[level?.theme || (alone() ? SOLO_THEMES[Math.floor(levelIdx / 4)] : COOP_THEMES[Math.floor(levelIdx / 6)]) || 'alkony'];
 
 const disc = (x, y, r, fill) => { g.fillStyle = fill; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
 function gear(x, y, r, teeth, turn, fill) {
@@ -868,14 +974,50 @@ function drawWorld(s, now, vw, vh) {
     if (xs.length) camX = follow(camX, xs.reduce((a, x) => a + x, 0) / xs.length, vw);
     drawView(s, now, vw, vh);
   }
-  if (winAt) text(levelIdx + 1 < levels().length ? 'Ég a torony! Jön a következő.' : 'Ég az utolsó torony is!', vw / 2, vh * 0.42, Math.min(52, vw / 17), '#ffe3a1');
+  showClock(s);
+  if (winAt) drawResult(now, vw, vh);
   else if (!solo && s.p.length < 2) text('Várunk még egy játékosra', vw / 2, vh * 0.42, 34);
+}
+
+// Futó óra a célidővel.
+let clockShown = '';
+function showClock(s) {
+  const par = parNow();
+  const t = `${clockText(s.tm / 60)}${par ? ` / ${clockText(par, levelIdx === CUSTOM)}` : ''}${s.fa ? ` · ${s.fa} bukás` : ''}`;
+  if (t !== clockShown) { clockShown = t; $('lvTime').textContent = t; }
+}
+
+function star(x, y, r, fill, stroke) {
+  g.beginPath();
+  for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, q = i % 2 ? r * 0.48 : r; g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); }
+  g.closePath();
+  g.lineJoin = 'round';
+  g.fillStyle = fill; g.fill();
+  g.strokeStyle = stroke; g.lineWidth = r * 0.14; g.stroke();
+}
+// A pálya végi összegzés: a csillagok egymás után ugranak be.
+function drawResult(now, vw, vh) {
+  const k = Math.min(1, vw / 760, vh / 430), cx = vw / 2, top = vh * 0.5 - 150 * k, own = levelIdx === CUSTOM, last = levelIdx + 1 >= levels().length;
+  text(own ? 'Ég a torony!' : last ? 'Ég az utolsó torony is!' : 'Ég a torony! Jön a következő.', cx, top, 44 * k, '#ffe3a1');
+  if (!result) return;
+  const { time, falls, par, mask, total, fresh, isBest, best } = result;
+  rr(cx - 330 * k, top + 26 * k, 660 * k, (isBest || time > best ? 208 : 172) * k, 18 * k, '#14283ae8');
+  [[FINISHED, 'Végig'], [CAREFUL, `${falls} bukás (max. ${MAX_FALLS})`], [FAST, `${clockText(time, true)} (${par ? `cél ${clockText(par, levelIdx === CUSTOM)}` : 'nincs célidő'})`]].forEach(([bit, label], i) => {
+    const age = (now - winAt) / 1000 - 0.35 - i * 0.35, x = cx + (i - 1) * 214 * k, y = top + 90 * k;
+    const on = mask & bit, pop = age < 0 ? 0 : 1 + Math.max(0, 0.5 - age * 1.6);
+    if (on && age > 0) glow(x, y, 80 * k, '#ffc25c', fresh & bit ? 0.6 : 0.25);
+    star(x, y, 36 * k, '#1f3b4e', total & bit ? '#ffc25c' : '#4d7382'); // körvonal: korábban már megvolt
+    if (on && pop) star(x, y, 36 * k * pop, '#ffc25c', '#ffe3a1');
+    text(label, x, top + 164 * k, 23 * k, on ? '#f3ead8' : '#9fb4b8');
+  });
+  if (isBest) text('Új rekord!', cx, top + 210 * k, 28 * k, '#8fe0b0');
+  else if (time > best) text(`Rekordod: ${clockText(best, true)}`, cx, top + 210 * k, 23 * k, '#b9cbcb');
 }
 
 // Egyetlen nézet kirajzolása a camX kamerával.
 function drawView(s, now, vw, vh) {
   const L = level, worldW = L.w * T;
-  backdrop(vw, vh, now, s.bc[0], s);
+  if (plain) { g.fillStyle = palette().sky[1]; g.fillRect(0, 0, vw, vh); } else backdrop(vw, vh, now, s.bc[0], s);
   g.save();
   g.translate(-camX, -camY);
   g.fillStyle = palette().ground;
@@ -906,7 +1048,7 @@ function drawView(s, now, vw, vh) {
     const shake = s.cr[i] === '1' ? Math.sin(now / 18) * 2 : 0;
     rr(x * T + 1 + shake, y * T, w * T - 2, T / 2, 4, '#b98a6a');
     g.strokeStyle = '#6b4a3c'; g.lineWidth = 2;
-    g.beginPath(); g.moveTo(x * T + 16 + shake, y * T); g.lineTo(x * T + 24 + shake, y * T + 9); g.lineTo(x * T + 38 + shake, y * T + 5); g.lineTo(x * T + 46 + shake, y * T + 16); g.stroke();
+    g.beginPath(); g.moveTo(x * T + 16 + shake, y * T); g.lineTo(x * T + 24 + shake, y * T + 9); if (w > 1) { g.lineTo(x * T + 38 + shake, y * T + 5); g.lineTo(x * T + 46 + shake, y * T + 16); } g.stroke();
   });
   L.shy.forEach(([x, y, w], i) => { // félénk palló: szemes, ijedős
     if (!seen(x, w)) return;
@@ -941,14 +1083,14 @@ function drawView(s, now, vw, vh) {
   L.plates.forEach((p, i) => {
     if (!seen(p.x, p.w)) return;
     const on = s.pl[i] === '1', h = on ? 3 : 8;
-    rr(p.x * T + 1, p.y * T - (p.up ? 2 : h), p.w * T - 2, h + 2, 3, on ? '#ffc25c' : numbered.has(p.id) ? '#9d86d6' : '#d0705c');
+    rr(p.x * T + 1, p.y * T - (p.up ? 2 : h), p.w * T - 2, h + 2, 3, on ? '#ffc25c' : p.tint || (numbered.has(p.id) ? '#9d86d6' : '#d0705c'));
   });
   L.gates.forEach((d, i) => {
     if (!seen(d.x, d.w)) return;
     const open = s.g[i] === '1', h = open ? 10 : d.h * T;
     const y = open && d.low ? (d.y + d.h) * T - h : d.y * T; // az alacsony kapu lesüllyed
-    rr(d.x * T, y, d.w * T, h, 3, d.on ? '#d0705c' : '#c99a4a');
-    g.fillStyle = d.on ? '#9c4a42' : '#8d6730';
+    rr(d.x * T, y, d.w * T, h, 3, d.tint || (d.on ? '#d0705c' : '#c99a4a'));
+    g.fillStyle = d.tint ? '#00000040' : d.on ? '#9c4a42' : '#8d6730';
     for (let k = 12; k < h - 6; k += 20) g.fillRect(d.x * T + 5, y + k, d.w * T - 10, 5);
   });
   L.lifts.forEach((l, i) => {
@@ -1024,7 +1166,7 @@ function drawView(s, now, vw, vh) {
     for (const d of [-5, 5]) g.fillRect(x + PW / 2 + d + face * 4 - 1.5, y + 17, 3.5, 5);
     g.globalAlpha = 1;
   });
-  for (const p of s.p) drawPlayer(p, room.members.find((m) => m.id === p[0]), now, room.mine.includes(p[0]));
+  for (const p of s.p) drawPlayer(p, room?.members.find((m) => m.id === p[0]), now, !!room?.mine.includes(p[0]));
   s.e.forEach((e, i) => { if (!e[2]) drawEmber(e[0], e[1] + (e[3] ? 0 : Math.sin(now / 350) * 3), now, L.embers[i].heavy); });
   for (const [x, y, w, h] of L.water) {
     if (!seen(x, w)) continue;
@@ -1187,6 +1329,7 @@ function drawTops(now, seen) {
 
 // A főképernyő háttere: alvó torony és néhány lámpás.
 function drawTitle(now, vw, vh) {
+  if (!room?.playing) level = null;
   camX = 0;
   backdrop(vw, vh, now, 0);
   const gy = vh - 96, x0 = Math.max(vw * 0.66, 420);
@@ -1208,21 +1351,30 @@ function frame() {
   const now = performance.now(), dpr = Math.min(2, devicePixelRatio || 1);
   const W = Math.round(innerWidth * dpr), H = Math.round(innerHeight * dpr);
   if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+  if (workshop.open) { workshop.frame(now, W, H, dpr); requestAnimationFrame(frame); return; }
   // Telefonon közelebb megyünk, hogy ne legyen minden apró.
   const near = coarse.matches && room?.playing ? 0.75 * dpr : 0;
   let scale = Math.max(H / 704 * 0.5, Math.min(W / 1000, H / 704), Math.min(near, W / 620));
   // Tükrös fejezetnél az egész teremnek látszania kell.
-  const sec = solo && level.sections[chapter];
+  const sec = solo && level?.sections[chapter];
   if (sec?.twin && !solo.world.met) scale = Math.min(scale, W / ((sec.beacon - sec.x + 3) * T));
   zoom = zoom && room?.playing ? zoom + (scale - zoom) * 0.08 : scale;
   scale = zoom;
   const vw = W / scale, vh = H / scale;
   g.setTransform(scale, 0, 0, scale, 0, 0);
-  const s = solo ? localFrame(now) : room?.playing && levelIdx >= 0 ? sample(now) : null;
+  const s = solo ? localFrame(now) : room?.playing && levelIdx !== -1 ? sample(now) : null;
   if (s) drawWorld(s, now, vw, vh); else drawTitle(now, vw, vh);
   requestAnimationFrame(frame);
 }
 showUI();
 frame();
 window.started = true;
+const openShared = () => {
+  const code = /^#palya=(.+)$/.exec(location.hash)?.[1];
+  if (!code) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  if (!room) workshop.receive(code);
+};
+openShared();
+addEventListener('hashchange', openShared);
 try { sessionStorage.removeItem('pislak-ujra'); } catch { /* nincs tárhely */ }

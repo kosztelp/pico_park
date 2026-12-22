@@ -50,6 +50,17 @@ Nyisd meg a megosztott linket, vagy olvasd be a lobbiban lévő QR-kódot. Joyst
 Alkony, erdő, parázs, délibáb és éjfél után: **Vásár** (libikóka, mérleg, trambulin), **Jégmező** (jég, saját jelű kövek és függönyök),
 **Óramű** (mozgó pallók, fűrészek, futószalag), **Mélytenger** (örvények, sötét járatok) és **Csillagköz** (kis gravitáció, színváltás, helycsere, üldöző sötétség).
 
+## Csillagok
+
+Pályánként három jár: ha végigéred, ha legfeljebb 3-szor buksz el közben, és ha a célidőn belül érsz be. Több nekifutásból is
+összegyűjthetők, a böngésző megjegyzi őket a rekordoddal együtt. A célidők a robotok idejéből jönnek (`node test/make-par.js`).
+
+## Pályaszerkesztő
+
+A főmenüből nyílik. Rácsra lehet rajzolni, legfeljebb 6 fejezetet, egy vagy több játékosnak. A „Próba” az éppen nyitott fejezettől indul.
+A megosztott link magát a pályát tartalmazza, ezért szerver nélkül is működik; célidőnek a készítő legjobb ideje számít. A több
+játékosnak készült pálya a szobákban is elindítható, a pályalista végéről.
+
 ## Egyedül
 
 Az „Egyedül játszom” gomb 40 pályát nyit meg, pályánként 5 fejezettel. A böngészőben fut, ezért nincs hálózati késése.
@@ -75,6 +86,8 @@ Az Időfék néhány fejezetén ügyes időzítéssel a gomb nélkül is át leh
 - `public/shared/solo.js` – az egyszemélyes mód trükkjei, fejezetei és pályái
 - `public/shared/maps.js` – a karakterekből kirakott egyszemélyes pályák
 - `public/controllers.js`, `public/kontroller.html` – telefonos és rendes kontrollerek
+- `public/shared/score.js` – csillagok és célidők
+- `public/shared/custom.js`, `public/editor.js` – saját pályák kódja és a szerkesztő
 - `room.js` – szobák, üzenetek; a szerver számol mindent, 30 pillanatkép/mp
 - `server.js` – helyi Node-szerver, `worker.js` + `wrangler.jsonc` – ugyanez Cloudflare-en
 - `public/` – kliens (canvas)

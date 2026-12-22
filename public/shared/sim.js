@@ -83,6 +83,8 @@ export class World {
     }));
     this.enter(section);
     this.won = false;
+    this.time = 0; // lépésben
+    this.falls = 0; // hányszor estek el
     this.events = []; // hangokhoz: 'jump' | 'ember' | 'lit' | 'splash' | 'win'
     this.players = [];
     playerIds.forEach((id) => this.addPlayer(id));
@@ -218,6 +220,7 @@ export class World {
       this.stepPlayers();
       return;
     }
+    this.time++;
     this.stepPlates();
     this.stepMoving();
     this.stepLights();
@@ -226,6 +229,7 @@ export class World {
     this.stepBlocks();
     this.stepPlayers();
     this.stepChase();
+    this.falls += this.events.filter((e) => e === 'splash').length;
     this.stepGoal();
   }
 
@@ -553,6 +557,8 @@ export class World {
       e: this.embers.map((e) => [r(e.x), r(e.y), e.done ? 1 : 0, e.by ?? 0]),
       bc: [this.beacon.lit ? 1 : 0, this.beacon.inside],
       w: this.won ? 1 : 0,
+      tm: this.time,
+      fa: this.falls,
       ph: this.phase,
       mv: this.moving.map((m) => [r(m.x), r(m.y), m.frozen ? 1 : 0]),
       po: this.portals.map((p) => (p.open ? 1 : 0)).join(''),

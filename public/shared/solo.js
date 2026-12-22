@@ -189,7 +189,6 @@ const REACH = 11 * T; // ennél messzebbi szoborral nem lehet cserélni
 export class SoloWorld extends World {
   constructor(level, section = 0) {
     super(level, [1], { section });
-    this.time = 0;
     this.manyEmbers = true; // nincs, aki segítsen cipelni
     this.scene();
   }
@@ -294,7 +293,6 @@ export class SoloWorld extends World {
   step() {
     const p = this.me, extra = [];
     if (this.won) return super.step();
-    this.time++;
     if ((p.input & TRICK) && !(p.prev & TRICK)) this.trick(p, extra);
     this.stepEchoes();
     this.stepTwin();
@@ -376,7 +374,6 @@ export class SoloWorld extends World {
     for (const e of s.e) if (e[3]) e[0] += 16 * (k++ - (s.e.filter((o) => o[3]).length - 1) / 2);
     s.ec = this.echoes.map((e) => [e.x, e.y, e.face, e.i < e.path.length ? 1 : 0]);
     s.rec = this.rec ? [this.rec.x, this.rec.y, this.rec.path.length / REC_MAX] : null;
-    s.time = this.time;
     s.tg = this.blocks.indexOf(this.target());
     return s;
   }

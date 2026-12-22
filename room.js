@@ -1,10 +1,12 @@
 // Szobák és üzenetkezelés. Közös a helyi szerver (server.js) és a Cloudflare (worker.js) között.
 import { World, TICK_MS } from './public/shared/sim.js';
 import { LEVELS } from './public/shared/levels.js';
+import { decode, toLevel } from './public/shared/custom.js';
 
 const MAX_PLAYERS = 6;
 const MIN_PLAYERS = 2;
-const WIN_TICKS = 210;
+const WIN_TICKS = 300;
+const CUSTOM = -2; // saját pálya sorszáma
 const BUDGET = 200; // üzenetkorlát másodpercenként
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // I és O nélkül, hogy ne lehessen eltéveszteni
 
@@ -41,6 +43,7 @@ export class Room {
     this.host = null;
     this.nextId = 1;
     this.level = 0;
+    this.custom = null; // saját pálya kódja
     this.world = null;
     this.tick = 0;
     this.winTicks = 0;
@@ -79,7 +82,7 @@ export class Room {
     if (!this.members.length) { this.world = null; this.onEmpty(); return; }
     if (this.host === ws) this.host = this.members[0].ws;
     // Kevesebben maradtak: a fejezetet az új létszámhoz méretezzük, különben megoldhatatlan lehetne.
-    if (this.world && !this.world.won) this.start(this.level, this.world.section);
+    if (this.world && !this.world.won) this.start(this.level, this.world.section, this.world);
     else this.sync();
   }
 
@@ -87,23 +90,27 @@ export class Room {
     for (const ws of this.sockets()) {
       if (!ws.open) continue;
       ws.send(JSON.stringify({
-        t: 'room', code: this.code, share: Room.shareUrl, level: this.level, playing: !!this.world,
+        t: 'room', code: this.code, share: Room.shareUrl, level: this.level, custom: this.custom, playing: !!this.world,
         host: this.host === ws, mine: ws.ids, max: MAX_PLAYERS, min: MIN_PLAYERS,
         members: this.members.map(({ id, name, color }) => ({ id, name, color })),
       }));
     }
   }
 
-  start(level, section = 0) {
+  // from: ugyanennek a pályának az eddigi állása, hogy az idő és a bukások megmaradjanak
+  start(level, section = 0, from = null) {
     this.level = level;
+    if (level !== CUSTOM) this.custom = null;
     this.winTicks = 0;
-    this.world = new World(level, this.members.map((m) => m.id), { section });
+    this.world = new World(this.custom ? toLevel(decode(this.custom)) : level, this.members.map((m) => m.id), { section });
+    if (from) Object.assign(this.world, { time: from.time, falls: from.falls });
     this.sync();
   }
 
   stop(finished = false) {
     this.world = null;
     this.level = 0;
+    this.custom = null;
     this.sync();
     if (finished) this.broadcast({ t: 'finished' });
   }
@@ -114,6 +121,7 @@ export class Room {
     this.world.step();
     for (const e of this.world.events) this.sounds.add(e);
     if (this.world.won && ++this.winTicks >= WIN_TICKS) {
+      if (this.custom) return this.stop();
       if (this.level + 1 < LEVELS.length) this.start(this.level + 1);
       else return this.stop(true);
     }
@@ -148,7 +156,10 @@ const handlers = {
   },
   respawn(ws, m) {
     const id = ws.ids[m.s === 1 ? 1 : 0];
-    if (id) ws.room?.world?.respawn(id);
+    const world = ws.room?.world;
+    if (!id || !world || world.won) return;
+    world.falls++;
+    world.respawn(id);
   },
   flare(ws, m) {
     const id = ws.ids[m.s === 1 ? 1 : 0];
@@ -161,12 +172,19 @@ const handlers = {
     const room = ws.room;
     if (!room || room.host !== ws || room.world) return;
     if (room.members.length < MIN_PLAYERS) return fail(ws, 'Legalább ketten kelletek hozzá.');
+    if (m.custom !== undefined) {
+      if (decode(m.custom)?.mode !== 'duo') return fail(ws, 'Ez a pályakód hibás.');
+      room.custom = m.custom;
+      return room.start(CUSTOM);
+    }
     if (Number.isInteger(m.level) && LEVELS[m.level]) room.start(m.level);
   },
   // A jelenlegi fejezetet kezdi újra, nem az egész pályát.
   restart(ws) {
     const room = ws.room;
-    if (room?.host === ws && room.world && !room.world.won) room.start(room.level, room.world.section);
+    if (room?.host !== ws || !room.world || room.world.won) return;
+    room.world.falls++;
+    room.start(room.level, room.world.section, room.world);
   },
   lobby(ws) { if (ws.room?.host === ws && ws.room.world) ws.room.stop(); },
   leave(ws) { ws.room?.leave(ws); },
@@ -179,7 +197,7 @@ export function receive(hub, conn, data) {
   conn.seen = Date.now();
   const second = Math.floor(conn.seen / 1000);
   if (second !== conn.second) { conn.second = second; conn.used = 0; }
-  if (++conn.used > BUDGET || data.length > 1024) return conn.close();
+  if (++conn.used > BUDGET || data.length > (data.startsWith('{"t":"start"') ? 12000 : 1024)) return conn.close();
   let m;
   try { m = JSON.parse(data); } catch { return; }
   if (m && typeof m === 'object' && Object.hasOwn(handlers, m.t)) handlers[m.t](conn, m, hub);
