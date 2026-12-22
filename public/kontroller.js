@@ -1,5 +1,6 @@
 // A telefon oldala: csak gombokat küld a játékot futtató gépnek.
 import { LEFT, RIGHT, JUMP } from './shared/sim.js';
+import { stick } from './stick.js';
 import { PREFIX, loadPeer, peerOptions } from './controllers.js';
 
 const $ = (id) => document.getElementById(id);
@@ -58,20 +59,10 @@ function set(mask, on) {
   bits = next;
   send({ b: bits });
 }
-// Az irányok közt a hüvelykujj felemelés nélkül átcsúszhat.
-let dirId = null;
-const dir = $('dir'), jump = $('jump');
-function move(e) {
-  if (e.pointerId !== dirId) return;
-  const r = dir.getBoundingClientRect(), d = e.clientX < r.x + r.width / 2 ? LEFT : RIGHT;
-  for (const k of dir.children) k.classList.toggle('on', +k.dataset.k === d);
-  set(LEFT | RIGHT, d);
-}
-dir.addEventListener('pointerdown', (e) => { e.preventDefault(); dirId = e.pointerId; dir.setPointerCapture(dirId); move(e); });
-dir.addEventListener('pointermove', move);
+stick($('dir'), (d) => set(LEFT | RIGHT, d), { float: true, toggle: $('padStyle') });
+const jump = $('jump');
 jump.addEventListener('pointerdown', (e) => { e.preventDefault(); jump.setPointerCapture(e.pointerId); jump.classList.add('on'); set(JUMP, JUMP); awake(); });
 for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-  dir.addEventListener(ev, (e) => { if (e.pointerId !== dirId) return; dirId = null; for (const k of dir.children) k.classList.remove('on'); set(LEFT | RIGHT, 0); });
   jump.addEventListener(ev, () => { jump.classList.remove('on'); set(JUMP, 0); });
 }
 document.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('pointerdown', (e) => { e.preventDefault(); navigator.vibrate?.(8); send({ a: b.dataset.a }); }));

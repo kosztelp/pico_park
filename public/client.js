@@ -2,6 +2,7 @@ import { LEVELS, WORLDS, buildLevel } from './shared/levels.js';
 import { World, T, TICK_MS, PW, PH, LEFT, RIGHT, JUMP } from './shared/sim.js';
 import { SOLO_LEVELS, SOLO_WORLDS, SoloWorld, TRICK } from './shared/solo.js';
 import { drawQr } from './qr.js';
+import { stick } from './stick.js';
 import { controllers } from './controllers.js';
 
 const $ = (id) => document.getElementById(id);
@@ -99,6 +100,7 @@ function setChapter(c) {
 }
 
 const coarse = matchMedia('(pointer: coarse)');
+const upright = matchMedia('(pointer: coarse) and (orientation: portrait)');
 const trickHelp = () => {
   const m = level.sections[chapter].mode;
   return m === 'twin' ? '' : ` (${coarse.matches ? '✦ gomb' : 'E'})`;
@@ -158,7 +160,8 @@ function localSend(m) {
   if (m.t === 'lobby') { stopLocal(); openMenu(duo); }
 }
 function localFrame(now) {
-  const dt = document.hidden ? 0 : Math.min(100, now - solo.last);
+  // Álló telefonon az elforgatásra várunk, addig áll a játék.
+  const dt = document.hidden || upright.matches ? 0 : Math.min(100, now - solo.last);
   solo.last = now;
   solo.acc += dt;
   while (solo.acc >= TICK_MS) {
@@ -235,7 +238,8 @@ function showUI() {
   $('home').hidden = !!room || overlay;
   $('lobby').hidden = !room || room.playing || overlay;
   $('hud').hidden = !room?.playing;
-  $('touch').hidden = !room?.playing || !coarse.matches;
+  $('touch').hidden = $('padStyle').hidden = !room?.playing || !coarse.matches;
+  document.body.classList.toggle('playing', !!room?.playing);
   showTrick();
   keepAwake();
   if (!room) return;
@@ -414,25 +418,7 @@ document.querySelectorAll('#touch button').forEach((b) => {
     b.addEventListener(ev, () => { b.classList.remove('on'); if (bit) { touchBits &= ~bit; updateInput(); } });
   }
 });
-// Iránypad: a hüvelykujj felemelés nélkül átcsúszhat a másik irányra.
-let padId = null;
-function padMove(e) {
-  if (e.pointerId !== padId) return;
-  const box = $('pad').getBoundingClientRect(), dir = e.clientX < box.x + box.width / 2 ? LEFT : RIGHT;
-  touchBits = (touchBits & ~3) | dir;
-  for (const k of $('pad').children) k.classList.toggle('on', +k.dataset.k === dir);
-  updateInput();
-}
-function padUp(e) {
-  if (e.pointerId !== padId) return;
-  padId = null;
-  touchBits &= ~3;
-  for (const k of $('pad').children) k.classList.remove('on');
-  updateInput();
-}
-$('pad').addEventListener('pointerdown', (e) => { e.preventDefault(); padId = e.pointerId; $('pad').setPointerCapture(padId); padMove(e); });
-$('pad').addEventListener('pointermove', padMove);
-for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) $('pad').addEventListener(ev, padUp);
+stick($('pad'), (d) => { touchBits = (touchBits & ~3) | d; updateInput(); }, { toggle: $('padStyle') });
 $('touch').addEventListener('contextmenu', (e) => e.preventDefault());
 
 // ---------- hang ----------

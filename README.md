@@ -38,8 +38,8 @@ A telefon közvetlenül (WebRTC) küldi a gombokat, a két eszköz a PeerJS ingy
 
 ## Telefonon
 
-Nyisd meg a megosztott linket, vagy olvasd be a lobbiban lévő QR-kódot. Érintőgombok jelennek meg; fekvő
-helyzetben kényelmesebb. Ha megszakad a kapcsolat (pl. képernyőzár), a játék magától visszalép a szobába.
+Nyisd meg a megosztott linket, vagy olvasd be a lobbiban lévő QR-kódot. Joystick és gombok jelennek meg
+(a joystick nyilakra cserélhető). Játszani fekvő telefonnal lehet, álló helyzetben a játék szól. Ha megszakad a kapcsolat (pl. képernyőzár), a játék magától visszalép a szobába.
 
 ## Egyedül
 

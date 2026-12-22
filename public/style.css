@@ -40,14 +40,26 @@ button.quiet{background:none;border-color:transparent;color:var(--dim);align-sel
 #toast{position:fixed;left:50%;bottom:9vh;transform:translateX(-50%);background:var(--text);color:#1d2f3d;padding:10px 20px;border-radius:10px;max-width:90vw;text-align:center}
 #touch{position:fixed;inset:auto max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));display:flex;justify-content:space-between;align-items:flex-end;pointer-events:none}
 #touch div{display:flex;gap:10px;align-items:flex-end}
-#touch button,#pad span{pointer-events:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;width:72px;height:72px;padding:0;background:#14283aa0;border:2px solid var(--line);border-radius:18px;touch-action:none}
+#touch button{pointer-events:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;width:72px;height:72px;padding:0;background:#14283aa0;border:2px solid var(--line);border-radius:18px;touch-action:none}
 #touch svg{width:32px;height:32px;fill:var(--text)}
 #touch button[data-a]{width:54px;height:54px}#touch button[data-a] svg{width:24px;height:24px}
 #touch #trick.big{width:72px;height:72px;border-color:var(--ember)}
 #touch #trick small{font-size:12px;line-height:1;margin-top:2px}#trick small:empty{display:none}
-#pad{pointer-events:auto;touch-action:none;gap:0!important}
-#pad span{width:84px;pointer-events:none!important}
-#pad span:first-child{border-radius:18px 0 0 18px;border-right-width:0}#pad span:last-child{border-radius:0 18px 18px 0}
+#touch #pad{pointer-events:auto;width:150px;height:150px;display:block}#touch #pad.arrows{width:168px;height:76px}
+.stick{position:relative;touch-action:none}
+.stick span{position:absolute;inset:0 50% 0 0;display:none;place-items:center;pointer-events:none;background:#14283aa0;border:2px solid var(--line);border-radius:18px 0 0 18px}
+.stick span+span{inset:0 0 0 50%;border-left-width:0;border-radius:0 18px 18px 0}
+.stick svg{width:36px;height:36px;fill:var(--text)}
+.stick.arrows span{display:grid}.stick.arrows .base{display:none}
+.stick .base{position:absolute;left:50%;top:50%;width:150px;height:150px;margin:-75px;border-radius:50%;border:2px solid var(--line);background:#14283aa0;pointer-events:none}
+.stick .knob{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px;border-radius:50%;background:var(--ember);opacity:.8}
+.stick .base.on{border-color:var(--ember)}.stick .base.on .knob{opacity:1}
+#rotate{display:none;position:fixed;inset:0;z-index:9;background:var(--night);flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:14px;padding:32px;touch-action:none}
+#rotate strong{font-size:30px;font-weight:800;color:var(--ember);line-height:1.1}#rotate p{max-width:320px;color:var(--dim)}
+#rotate svg{width:110px;height:110px;fill:none;stroke:var(--text);stroke-width:3;animation:turn 2.4s ease-in-out infinite}
+@keyframes turn{0%,20%{transform:rotate(0)}60%,100%{transform:rotate(-90deg)}}
+@media(prefers-reduced-motion:reduce){#rotate svg{animation:none;transform:rotate(-90deg)}}
+@media(pointer:coarse) and (orientation:portrait){body.playing #rotate{display:flex}}
 #touch .on{background:#4d7382d0!important}
 #soloMenu h2{font-size:56px;letter-spacing:0}
 #soloList h3{margin:12px 0 6px;font-size:20px;font-weight:800}
@@ -66,5 +78,5 @@ input{user-select:text;-webkit-user-select:text}
 html{overscroll-behavior:none}body{touch-action:manipulation}canvas{touch-action:none}
 @media(pointer:coarse){.keys,#second{display:none}.touchKeys{display:block}}
 @media(max-width:700px){#hud{flex-direction:column;gap:6px}#hudText{font-size:15px}#hudText strong{font-size:20px}h1{font-size:68px}.screen{padding-inline:24px}}
-@media(max-width:480px){#hudBtns{flex-wrap:wrap}#touch div{gap:7px}#pad span{width:70px}#touch button{width:66px}#touch button[data-a],#touch button[data-a]:not(.big){width:46px;height:54px}#touch #trick.big{width:68px}}
+@media(max-width:480px){#hudBtns{flex-wrap:wrap}#touch div{gap:7px}#touch button{width:66px}#touch button[data-a],#touch button[data-a]:not(.big){width:46px;height:54px}#touch #trick.big{width:68px}}
 @media(max-height:480px){#home h1{font-size:52px}#hud{flex-direction:row!important;padding:8px max(14px,env(safe-area-inset-right)) 0 max(14px,env(safe-area-inset-left))}#hudText{max-width:46vw}#hudText{font-size:14px;line-height:1.2}#hudText strong{font-size:18px}.screen{justify-content:flex-start!important}}
