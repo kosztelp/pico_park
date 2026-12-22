@@ -1,19 +1,24 @@
 import { LEVELS, WORLDS, buildLevel } from '/shared/levels.js';
 import { T, TICK_MS, PW, PH, LEFT, RIGHT, JUMP } from '/shared/sim.js';
+import { SOLO_LEVELS, SOLO_WORLDS, SoloWorld, TRICK } from '/shared/solo.js';
+import { qr } from '/qr.js';
 
 const $ = (id) => document.getElementById(id);
 const COLORS = ['#ffc25c', '#ff8f78', '#8fe0b0', '#8ec9ff', '#e3a6f2', '#f4f0dc'];
 const DELAY = 50; // ms interpolációs puffer
 const canvas = $('c'), g = canvas.getContext('2d');
 
-let ws, room = null, buf = [], offset = null, levelIdx = -1, level = null, size = 0, chapter = -1, camX = 0, winAt = 0;
+let ws, room = null, buf = [], offset = null, levelIdx = -1, level = null, size = 0, chapter = -1, camX = 0, camY = 0, winAt = 0;
 const flares = new Map();
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* privát mód */ } } };
 
 // ---------- hálózat ----------
-const send = (m) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
+const levels = () => (solo ? SOLO_LEVELS : LEVELS);
+const send = (m) => { if (solo) soloSend(m); else if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
 
+let retry = 0;
 function connect(first) {
+  stopSolo();
   if (ws) { ws.onclose = ws.onmessage = null; ws.close(); }
   // A szobakód a címben is benne van: a Cloudflare ez alapján találja meg a szobát.
   const query = first.code ? `?szoba=${encodeURIComponent(first.code)}` : '';
@@ -21,9 +26,22 @@ function connect(first) {
   ws.onopen = () => send(first);
   ws.onmessage = (e) => receive(JSON.parse(e.data));
   ws.onclose = () => {
+    // Telefonon a képernyőzár is bontja a kapcsolatot: magától visszalépünk.
+    if (room || (retry && first.t === 'join')) {
+      const code = room?.code || first.code;
+      if (retry < 6) {
+        retry++;
+        toast('Megszakadt a kapcsolat, visszalépek…');
+        buf = [];
+        const again = () => { if (retry) connect({ t: 'join', code, name: $('name').value }); };
+        if (document.hidden) document.addEventListener('visibilitychange', again, { once: true }); else setTimeout(again, 1500);
+        return;
+      }
+    }
     toast(room ? 'Megszakadt a kapcsolat. Lépj be újra a kóddal.' : 'Nem érem el a szervert. Próbáld újra.');
     if (room) $('code').value = room.code;
     room = null;
+    retry = 0;
     showUI();
   };
 }
@@ -42,6 +60,7 @@ function receive(m) {
     if (buf.length > 40) buf.shift();
   } else if (m.t === 'room') {
     const wasPlaying = room?.playing;
+    retry = 0;
     room = m;
     history.replaceState(null, '', `?szoba=${m.code}`);
     if (!m.playing) { buf = []; levelIdx = -1; }
@@ -51,26 +70,135 @@ function receive(m) {
     flares.set(m.id, performance.now());
     sound('flare');
   } else if (m.t === 'finished') toast('Ég a fény minden toronyban. Végigvittétek a játékot!', 8000);
-  else if (m.t === 'error') toast(m.text);
+  else if (m.t === 'error') {
+    toast(m.text);
+    if (retry) { retry = 0; room = null; showUI(); }
+  }
 }
 
 function setLevel(n, z) {
   levelIdx = n;
   size = z;
-  level = buildLevel(LEVELS[n], z);
+  level = buildLevel(levels()[n], z);
   chapter = -1;
-  store.set('pislak-szint', n);
+  if (!solo) store.set('pislak-szint', n);
   buf = [];
   winAt = 0;
   camX = 0;
   split = null;
-  $('lvName').textContent = `${n + 1}. ${LEVELS[n].name}`;
+  $('lvName').textContent = `${n + 1}. ${levels()[n].name}`;
 }
 
 function setChapter(c) {
   chapter = c;
   $('lvChapter').textContent = `Fejezet: ${c + 1}/${level.sections.length}`;
-  $('lvHint').textContent = level.sections[c].hint;
+  $('lvHint').textContent = level.sections[c].hint + (level.sections[c].mode ? trickHelp() : '');
+  showTrick();
+}
+
+const coarse = matchMedia('(pointer: coarse)');
+const trickHelp = () => {
+  const m = level.sections[chapter].mode;
+  return m === 'twin' ? '' : ` (${coarse.matches ? '✦ gomb' : 'E'})`;
+};
+// A ✦ gomb azt írja ki, amit éppen csinál.
+function showTrick() {
+  const mode = solo && level ? level.sections[chapter]?.mode : null;
+  const label = mode === 'echo' ? (solo.world.rec ? 'Állj' : 'Felvétel') : mode === 'flip' ? 'Fordít' : '';
+  $('trick').hidden = mode === 'twin';
+  $('trick').classList.toggle('big', !!label);
+  if ($('trick').lastElementChild.textContent !== label) {
+    $('trick').lastElementChild.textContent = label;
+    $('trick').ariaLabel = label || 'Felvillanás';
+  }
+}
+
+// ---------- egyszemélyes mód: a világ itt, a böngészőben fut ----------
+let solo = null; // {world, n, last, acc, prev, cur, winTicks, bits}
+const progress = (() => { try { return JSON.parse(store.get('pislak-egyedul')) || {}; } catch { return {}; } })();
+progress.best ??= {}; // pálya → legjobb idő mp-ben
+
+function startSolo(n, section = 0, time = 0) {
+  if (ws) { ws.onclose = ws.onmessage = null; ws.close(); ws = null; }
+  solo = { n, world: new SoloWorld(SOLO_LEVELS[n], section), last: performance.now(), acc: 0, winTicks: 0, bits: 0, pulse: 0 };
+  solo.world.time = time;
+  solo.prev = solo.cur = solo.world.snapshot();
+  room = { solo: true, playing: true, host: true, mine: [1], max: 1, min: 1, members: [
+    { id: 1, name: '', color: 0 }, { id: 2, name: '', color: 3 },
+  ] };
+  held.fill(0); sent.fill(0);
+  setLevel(n, 1);
+  setChapter(section);
+  saveSolo();
+  $('soloMenu').hidden = true;
+  showUI();
+}
+function stopSolo() { if (solo) { solo = null; room = null; levelIdx = -1; } }
+function saveSolo() {
+  Object.assign(progress, { level: solo.n, section: solo.world.section, time: solo.world.time });
+  store.set('pislak-egyedul', JSON.stringify(progress));
+}
+function soloSend(m) {
+  const w = solo.world;
+  if (m.t === 'input') solo.bits = m.b;
+  if (m.t === 'flare') { if (w.mode === 'twin') return; solo.pulse = 2; }
+  if (m.t === 'respawn') w.respawn();
+  if (m.t === 'restart') startSolo(solo.n, w.section, w.time);
+  if (m.t === 'lobby') { stopSolo(); showUI(); openSolo(); }
+}
+function soloFrame(now) {
+  const dt = document.hidden ? 0 : Math.min(100, now - solo.last);
+  solo.last = now;
+  solo.acc += dt;
+  while (solo.acc >= TICK_MS) {
+    solo.acc -= TICK_MS;
+    const w = solo.world;
+    w.setInput(1, solo.bits | (solo.pulse > 0 ? TRICK : 0));
+    if (solo.pulse > -1) solo.pulse--;
+    w.step();
+    w.events.forEach(sound);
+    if (w.section !== chapter) { setChapter(w.section); saveSolo(); }
+    if (w.won) {
+      if (!solo.winTicks++) {
+        winAt = now;
+        const t = Math.round(w.time / 60);
+        progress.best[solo.n] = Math.min(progress.best[solo.n] ?? Infinity, t);
+        saveSolo();
+      }
+      if (solo.winTicks > 210) {
+        if (SOLO_LEVELS[solo.n + 1]) { startSolo(solo.n + 1); return soloFrame(now); }
+        stopSolo(); showUI(); openSolo();
+        toast('Egyedül is minden tornyot meggyújtottál!', 8000);
+        return null;
+      }
+    }
+    solo.prev = solo.cur;
+    solo.cur = w.snapshot();
+  }
+  showTrick();
+  return mix(solo.prev, solo.cur, solo.acc / TICK_MS);
+}
+const clockText = (t) => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+function openSolo() {
+  $('home').hidden = true;
+  $('soloMenu').hidden = false;
+  const at = SOLO_LEVELS[progress.level] ? progress.level : 0;
+  const inside = SOLO_LEVELS[at].sections[progress.section] && progress.section > 0;
+  $('soloGo').textContent = progress.level === undefined ? 'Kezdés' : `Folytatás: ${at + 1}. pálya, ${(inside ? progress.section : 0) + 1}. fejezet`;
+  $('soloGo').onclick = () => { audio(); startSolo(at, inside ? progress.section : 0, inside ? progress.time || 0 : 0); };
+  $('soloList').replaceChildren(...SOLO_WORLDS.flatMap((name, k) => {
+    const h = document.createElement('h3'), box = document.createElement('div');
+    h.textContent = name;
+    SOLO_LEVELS.slice(k * 4, k * 4 + 4).forEach((l, i) => {
+      const n = k * 4 + i, b = document.createElement('button'), t = document.createElement('small');
+      b.type = 'button';
+      b.append(`${n + 1}. ${l.name}`, t);
+      if (progress.best[n] !== undefined) t.textContent = `✓ ${clockText(progress.best[n])}`;
+      b.onclick = () => { audio(); startSolo(n); };
+      box.append(b);
+    });
+    return [h, box];
+  }));
 }
 
 // ---------- felület ----------
@@ -83,11 +211,17 @@ function toast(text, ms = 4000) {
 }
 
 function showUI() {
-  $('home').hidden = !!room;
+  $('home').hidden = !!room || !$('soloMenu').hidden;
   $('lobby').hidden = !room || room.playing;
   $('hud').hidden = !room?.playing;
-  $('touch').hidden = !room?.playing || !matchMedia('(pointer: coarse)').matches;
+  $('touch').hidden = !room?.playing || !coarse.matches;
+  showTrick();
+  keepAwake();
   if (!room) return;
+  $('restart').hidden = $('toLobby').hidden = !room.host;
+  $('toLobby').textContent = room.solo ? 'Menü' : 'Lobbi';
+  if (room.solo) return;
+  drawQr();
   $('roomCode').textContent = room.code;
   $('members').replaceChildren(...room.members.map((p) => {
     const li = document.createElement('li'), dot = document.createElement('i');
@@ -106,8 +240,44 @@ function showUI() {
   $('second').hidden = room.mine.length > 1 || room.members.length >= room.max;
   document.querySelectorAll('.p2').forEach((e) => { e.hidden = room.mine.length < 2; });
   $('waitMsg').textContent = !enough ? 'Még legalább egy játékos kell az induláshoz.' : room.host ? '' : 'A házigazda indítja a játékot.';
-  $('restart').hidden = $('toLobby').hidden = !room.host;
 }
+
+const inviteLink = () => `${room.share || location.origin}/?szoba=${room.code}`;
+function drawQr() {
+  const local = /^(localhost|127\.|\[::1\])/.test(new URL(inviteLink()).host), m = local ? null : qr(inviteLink());
+  $('qr').hidden = !m; // localhost címmel a telefon nem menne semmire
+  if (!m) return;
+  const c = $('qr').querySelector('canvas'), q = c.getContext('2d'), n = m.length + 8;
+  c.width = c.height = n * 4;
+  q.fillStyle = '#fff'; q.fillRect(0, 0, n * 4, n * 4);
+  q.fillStyle = '#14283a';
+  m.forEach((row, y) => row.forEach((on, x) => { if (on) q.fillRect((x + 4) * 4, (y + 4) * 4, 4, 4); }));
+}
+
+// Játék közben ne aludjon el a telefon képernyője.
+let lock = null;
+async function keepAwake() {
+  const want = !!room?.playing && !document.hidden;
+  if (want === !!lock) return;
+  if (!want) { lock.release(); lock = null; return; }
+  try {
+    lock = await navigator.wakeLock.request('screen');
+    lock.addEventListener('release', () => { lock = null; });
+  } catch { lock = null; /* nem támogatott */ }
+}
+document.addEventListener('visibilitychange', keepAwake);
+
+$('full').hidden = !(coarse.matches && document.documentElement.requestFullscreen); // iPhone-on nincs ilyen
+$('full').onclick = async () => {
+  try {
+    if (document.fullscreenElement) return void await document.exitFullscreen();
+    await document.documentElement.requestFullscreen();
+    await screen.orientation.lock('landscape');
+  } catch { /* nem engedi a böngésző */ }
+};
+document.addEventListener('fullscreenchange', () => { $('full').textContent = document.fullscreenElement ? 'Kilépés' : 'Teljes képernyő'; });
+$('solo').onclick = () => { audio(); openSolo(); };
+$('soloBack').onclick = () => { $('soloMenu').hidden = true; showUI(); };
 
 WORLDS.forEach((name, k) => {
   const group = document.createElement('optgroup');
@@ -131,9 +301,9 @@ $('second').onclick = () => send({ t: 'second', name: `${($('name').value || 'N�
 $('start').onclick = () => { send({ t: 'start', level: +$('level').value }); $('start').blur(); };
 $('restart').onclick = (e) => { send({ t: 'restart' }); e.target.blur(); };
 $('toLobby').onclick = () => send({ t: 'lobby' });
-$('leave').onclick = () => { send({ t: 'leave' }); room = null; history.replaceState(null, '', '/'); showUI(); };
+$('leave').onclick = () => { send({ t: 'leave' }); room = null; retry = 0; history.replaceState(null, '', '/'); showUI(); };
 $('copy').onclick = async () => {
-  const link = `${room.share || location.origin}/?szoba=${room.code}`;
+  const link = inviteLink();
   try { await navigator.clipboard.writeText(link); toast('Kimásoltam a linket.'); } catch { toast(link, 12000); }
 };
 
@@ -175,11 +345,33 @@ document.querySelectorAll('#touch button').forEach((b) => {
   const bit = +b.dataset.k || 0;
   b.addEventListener('pointerdown', (e) => {
     e.preventDefault();
+    b.classList.add('on');
     if (bit) { b.setPointerCapture(e.pointerId); touchBits |= bit; updateInput(); } else send({ t: b.dataset.a, s: 0 });
   });
-  for (const ev of ['pointerup', 'pointercancel']) b.addEventListener(ev, () => { touchBits &= ~bit; updateInput(); });
-  b.addEventListener('contextmenu', (e) => e.preventDefault());
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture', 'pointerleave']) {
+    b.addEventListener(ev, () => { b.classList.remove('on'); if (bit) { touchBits &= ~bit; updateInput(); } });
+  }
 });
+// Iránypad: a hüvelykujj felemelés nélkül átcsúszhat a másik irányra.
+let padId = null;
+function padMove(e) {
+  if (e.pointerId !== padId) return;
+  const box = $('pad').getBoundingClientRect(), dir = e.clientX < box.x + box.width / 2 ? LEFT : RIGHT;
+  touchBits = (touchBits & ~3) | dir;
+  for (const k of $('pad').children) k.classList.toggle('on', +k.dataset.k === dir);
+  updateInput();
+}
+function padUp(e) {
+  if (e.pointerId !== padId) return;
+  padId = null;
+  touchBits &= ~3;
+  for (const k of $('pad').children) k.classList.remove('on');
+  updateInput();
+}
+$('pad').addEventListener('pointerdown', (e) => { e.preventDefault(); padId = e.pointerId; $('pad').setPointerCapture(padId); padMove(e); });
+$('pad').addEventListener('pointermove', padMove);
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) $('pad').addEventListener(ev, padUp);
+$('touch').addEventListener('contextmenu', (e) => e.preventDefault());
 
 // ---------- hang ----------
 let ac, muted = store.get('pislak-nema') === '1';
@@ -201,6 +393,9 @@ function note(f, at, len, type = 'triangle', vol = 0.12, to = f) {
 function sound(name) {
   if (!ac || muted) return;
   if (name === 'jump') note(230, 0, 0.12, 'triangle', 0.07, 390);
+  if (name === 'flip') note(300, 0, 0.2, 'triangle', 0.09, 620);
+  if (name === 'rec') note(660, 0, 0.12, 'square', 0.03);
+  if (name === 'snap') note(900, 0, 0.3, 'sine', 0.1, 220);
   if (name === 'splash') note(300, 0, 0.35, 'sine', 0.14, 60);
   if (name === 'flare') note(880, 0, 0.25, 'sine', 0.08, 1100);
   if (name === 'ember') { note(520, 0, 0.18); note(780, 0.09, 0.3); }
@@ -222,7 +417,10 @@ function sample(now) {
   while (i > 0 && buf[i].k > tick) i--;
   const a = buf[i], b = buf[i + 1];
   if (!b) return a;
-  const t = Math.max(0, Math.min(1, (tick - a.k) / (b.k - a.k)));
+  return mix(a, b, Math.max(0, Math.min(1, (tick - a.k) / (b.k - a.k))));
+}
+// Két pillanatkép közti állapot.
+function mix(a, b, t) {
   const old = new Map(a.p.map((p) => [p[0], p]));
   return {
     ...a,
@@ -230,6 +428,7 @@ function sample(now) {
     b: b.b.map((v, j) => [lerp(a.b[j][0], v[0], t), lerp(a.b[j][1], v[1], t), v[2], v[3]]),
     l: b.l.map((v, j) => [lerp(a.l[j][0], v[0], t), v[1], v[2]]),
     e: b.e.map((v, j) => [lerp(a.e[j][0], v[0], t), lerp(a.e[j][1], v[1], t), v[2], v[3]]),
+    ec: b.ec?.map((v, j) => (a.ec.length === b.ec.length ? [lerp(a.ec[j][0], v[0], t), lerp(a.ec[j][1], v[1], t), v[2], v[3]] : v)),
   };
 }
 
@@ -265,8 +464,10 @@ const PALETTES = [
   { sky: ['#0c1430', '#25305e', '#565a93'], hills: ['#2b3766', '#202a52', '#171f3f'], moss: '#7f8fd0' },
 ];
 
+const palette = () => PALETTES[Math.max(0, solo ? [0, 3, 4, 2][Math.floor(levelIdx / 4)] : Math.floor(levelIdx / 6))];
+
 function backdrop(vw, vh, now, lit) {
-  const pal = PALETTES[Math.max(0, Math.floor(levelIdx / 6))];
+  const pal = palette();
   const sky = g.createLinearGradient(0, 0, 0, vh);
   sky.addColorStop(0, pal.sky[0]);
   sky.addColorStop(0.6, lit ? '#8a6d78' : pal.sky[1]);
@@ -331,9 +532,10 @@ function drawBrazier(x, y, embers, lit, now) {
 }
 
 function drawPlayer(p, member, now, mine) {
-  const [id, x, y, face, ground, run] = p, c = COLORS[member?.color ?? 0], cx = x + PW / 2;
+  const [id, x, y, face, ground, run, up] = p, c = COLORS[member?.color ?? 0], cx = x + PW / 2;
   const age = now - (flares.get(id) ?? -1e9), fl = age < 700 ? 1 - age / 700 : 0;
   glow(cx, y + 16, 88 + fl * 130, c, 0.3 + fl * 0.5);
+  if (up) { g.save(); g.translate(0, 2 * y + PH); g.scale(1, -1); }
   const step = run && ground ? Math.sin(now / 45) * 3 : 0;
   rr(x + 4, y + PH - 6 + Math.min(0, step), 7, 6, 2, '#14283a');
   rr(x + PW - 11, y + PH - 6 + Math.min(0, -step), 7, 6, 2, '#14283a');
@@ -344,7 +546,8 @@ function drawPlayer(p, member, now, mine) {
   const blink = (now + id * 700) % 3400 < 110;
   g.fillStyle = '#1b2a38';
   for (const d of [-5, 5]) g.fillRect(cx + d + face * 4 - 1.5, y + (blink ? 19 : 16), 3.5, blink ? 1.5 : 7);
-  if (member) text(member.name, cx, y - 9, mine ? 15 : 13, mine ? '#fff' : '#d5dfda');
+  if (up) g.restore();
+  if (member?.name) text(member.name, cx, y - 9, mine ? 15 : 13, mine ? '#fff' : '#d5dfda');
 }
 
 // Mennyire világít meg egy pontot egy friss felvillanás (0–1).
@@ -387,7 +590,14 @@ function follow(cam, x, vw) {
 }
 
 function drawWorld(s, now, vw, vh) {
-  const xs = s.p.filter((p) => room.mine.includes(p[0])).map((p) => p[1] + PW / 2).sort((a, b) => a - b);
+  // Alacsony képernyőn közelebb vagyunk, ezért függőlegesen is követünk.
+  const mine = s.p.filter((p) => room.mine.includes(p[0]));
+  const wantY = mine.length ? mine.reduce((a, p) => a + p[2], 0) / mine.length - vh * 0.5 : camY;
+  const under = $('touch').hidden ? 0 : 70; // a gombok a talajra kerüljenek, ne a játékra
+  camY = vh >= 704 + under ? -(vh - 704 - under) * 0.6 : // álló telefonon lejjebb kerül a pálya
+     camY + (Math.max(-60, Math.min(704 + under - vh, wantY)) - camY) * 0.12;
+  let xs = s.p.filter((p) => solo || room.mine.includes(p[0])).map((p) => p[1] + PW / 2).sort((a, b) => a - b);
+  if (solo) xs = [(xs[0] + xs.at(-1)) / 2]; // az ikreddel együtt vagy középen
   const apart = xs.length === 2 ? xs[1] - xs[0] : 0;
   // Két külön küszöb, hogy a határon ne villogjon oda-vissza.
   if (!split && apart > vw - 160) split = [camX, camX + vw / 2];
@@ -412,8 +622,8 @@ function drawWorld(s, now, vw, vh) {
     if (xs.length) camX = follow(camX, xs.reduce((a, x) => a + x, 0) / xs.length, vw);
     drawView(s, now, vw, vh);
   }
-  if (winAt) text(levelIdx + 1 < LEVELS.length ? 'Ég a torony! Jön a következő.' : 'Ég az utolsó torony is!', vw / 2, vh * 0.42, 52, '#ffe3a1');
-  else if (s.p.length < 2) text('Várunk még egy játékosra', vw / 2, vh * 0.42, 34);
+  if (winAt) text(levelIdx + 1 < levels().length ? 'Ég a torony! Jön a következő.' : 'Ég az utolsó torony is!', vw / 2, vh * 0.42, Math.min(52, vw / 17), '#ffe3a1');
+  else if (!solo && s.p.length < 2) text('Várunk még egy játékosra', vw / 2, vh * 0.42, 34);
 }
 
 // Egyetlen nézet kirajzolása a camX kamerával.
@@ -421,10 +631,10 @@ function drawView(s, now, vw, vh) {
   const L = level, worldW = L.w * T;
   backdrop(vw, vh, now, s.bc[0]);
   g.save();
-  g.translate(-camX, 0);
+  g.translate(-camX, -camY);
   g.fillStyle = '#17303d';
-  g.fillRect(-1000, 0, 1000, vh);
-  g.fillRect(worldW, 0, 1000, vh);
+  g.fillRect(-1000, camY, 1000, vh);
+  g.fillRect(worldW, camY, 1000, vh);
   const seen = (x, w) => (x + w) * T > camX - 80 && x * T < camX + vw + 80;
   L.sections.forEach((sec, i) => {
     if (!seen(sec.beacon - 3, 10)) return;
@@ -432,7 +642,7 @@ function drawView(s, now, vw, vh) {
     const lit = i < s.c || (i === s.c && s.bc[0]), x = sec.beacon * T, y = 19 * T;
     if (i === s.c && lit && !s.w) { g.fillStyle = '#ffc25c26'; g.fillRect(x, y - 96, 4 * T, 96); }
     (last ? drawBeacon : drawBrazier)(x, y, embers, lit, now);
-    if (i === s.c && lit && !s.w) text(`${s.bc[1]}/${s.p.length}`, x + 2 * T, y - (last ? 234 : 92), 22, '#ffe3a1');
+    if (i === s.c && lit && !s.w) text(`${s.bc[1]}/${solo ? 1 : s.p.length}`, x + 2 * T, y - (last ? 234 : 92), 22, '#ffe3a1');
   });
 
   L.lights.forEach(([x, y, w], i) => {
@@ -482,7 +692,7 @@ function drawView(s, now, vw, vh) {
   L.plates.forEach((p, i) => {
     if (!seen(p.x, p.w)) return;
     const on = s.pl[i] === '1', h = on ? 3 : 8;
-    rr(p.x * T + 1, p.y * T - h, p.w * T - 2, h + 2, 3, on ? '#ffc25c' : numbered.has(p.id) ? '#9d86d6' : '#d0705c');
+    rr(p.x * T + 1, p.y * T - (p.up ? 2 : h), p.w * T - 2, h + 2, 3, on ? '#ffc25c' : numbered.has(p.id) ? '#9d86d6' : '#d0705c');
   });
   L.gates.forEach((d, i) => {
     if (!seen(d.x, d.w)) return;
@@ -504,11 +714,12 @@ function drawView(s, now, vw, vh) {
     g.strokeStyle = '#6f4631'; g.lineWidth = 4; g.strokeRect(x + 7, y + 7, w - 14, h - 14);
     text(`${n}/${need}`, x + w / 2, y + h / 2 + 8, 22, n >= need ? '#ffe3a1' : '#f3ead8');
   });
-  const moss = PALETTES[Math.floor(levelIdx / 6)].moss;
+  const moss = palette().moss;
   for (const [x, y, w, h] of L.solids) {
     if (!seen(x, w)) continue;
-    const bottom = y + h >= 22 ? Math.max(h * T, vh - y * T) : h * T;
-    g.fillStyle = '#17303d'; g.fillRect(x * T, y * T, w * T, bottom);
+    const bottom = y + h >= 22 ? Math.max(h * T, camY + vh - y * T) : h * T;
+    g.fillStyle = '#17303d'; g.fillRect(x * T, y ? y * T : Math.min(0, camY), w * T, y ? bottom : bottom - Math.min(0, camY));
+    if (y === 0 && w > 1) { g.fillStyle = moss; g.fillRect(x * T, h * T - 6, w * T, 6); } // plafon
     if (y > 0) { g.fillStyle = moss; g.fillRect(x * T, y * T, w * T, 6); }
   }
   // Feliratok a talajon, ezért a talaj után rajzoljuk őket.
@@ -534,14 +745,42 @@ function drawView(s, now, vw, vh) {
       if (q.secret) { g.fillStyle = k < done ? '#ffc25c' : '#f3ead850'; g.beginPath(); g.arc(x0 + k * 34, q.y * T - 4, 8, 0, 7); g.fill(); } else text(String(v + 1), x0 + k * 34, q.y * T + 5, 26, k < done ? '#ffc25c' : k === done ? '#ffffff' : '#9fb4b8');
     });
   });
+  L.thorns.forEach(([x, y, w, h]) => {
+    if (!seen(x, w)) return;
+    const root = y + h >= 19 ? y + h : y, tip = root === y ? y + h : y; // a talajból vagy a plafonból nő
+    g.fillStyle = '#e0637a';
+    for (let i = 0; i < w * 2; i++) {
+      const a = (x + i / 2) * T;
+      g.beginPath(); g.moveTo(a, root * T); g.lineTo(a + 8, tip * T); g.lineTo(a + 16, root * T); g.fill();
+    }
+  });
+  if (s.rec) { // a felvétel kezdőpontja és a hátralévő idő
+    const [x, y, used] = s.rec, cx = x + PW / 2;
+    g.strokeStyle = '#d9c8ff'; g.lineWidth = 2; g.setLineDash([4, 5]);
+    g.beginPath(); g.roundRect(x, y, PW, PH, 8); g.stroke(); g.setLineDash([]);
+    const me = s.p[0], mx = me[1] + PW / 2;
+    g.lineWidth = 4;
+    g.strokeStyle = '#14283a99'; g.beginPath(); g.arc(mx, me[2] - 20, 10, 0, 7); g.stroke();
+    g.strokeStyle = '#ff6b6b'; g.beginPath(); g.arc(mx, me[2] - 20, 10, -Math.PI / 2, -Math.PI / 2 + (1 - used) * Math.PI * 2); g.stroke();
+    glow(cx, y + 15, 50, '#b79cff', 0.4);
+  }
+  s.ec?.forEach(([x, y, face, live]) => {
+    g.globalAlpha = 0.85;
+    rr(x + 4, y + PH - 6, 7, 6, 2, '#3b3560'); rr(x + PW - 11, y + PH - 6, 7, 6, 2, '#3b3560');
+    rr(x, y + 6, PW, PH - 9, 8, live ? '#b79cff' : '#8a7cc0');
+    g.fillStyle = '#3b3560';
+    g.beginPath(); g.moveTo(x + 1, y + 8); g.lineTo(x + 7, y); g.lineTo(x + PW - 7, y); g.lineTo(x + PW - 1, y + 8); g.fill();
+    for (const d of [-5, 5]) g.fillRect(x + PW / 2 + d + face * 4 - 1.5, y + 17, 3.5, 5);
+    g.globalAlpha = 1;
+  });
   for (const p of s.p) drawPlayer(p, room.members.find((m) => m.id === p[0]), now, room.mine.includes(p[0]));
   s.e.forEach((e, i) => { if (!e[2]) drawEmber(e[0], e[1] + (e[3] ? 0 : Math.sin(now / 350) * 3), now, L.embers[i].heavy); });
   for (const [x, y, w, h] of L.water) {
     if (!seen(x, w)) continue;
     g.fillStyle = '#5fa9b8b8';
-    g.beginPath(); g.moveTo(x * T, vh);
+    g.beginPath(); g.moveTo(x * T, Math.max(camY + vh, (y + h) * T));
     for (let k = 0; k <= w * T; k += 8) g.lineTo(x * T + k, y * T + Math.sin(k / 22 + now / 420) * 3);
-    g.lineTo((x + w) * T, Math.max(vh, (y + h) * T)); g.fill();
+    g.lineTo((x + w) * T, Math.max(camY + vh, (y + h) * T)); g.fill();
   }
   g.restore();
 }
@@ -563,14 +802,22 @@ function drawTitle(now, vw, vh) {
   }
 }
 
+let zoom = 0;
 function frame() {
   const now = performance.now(), dpr = Math.min(2, devicePixelRatio || 1);
   const W = Math.round(innerWidth * dpr), H = Math.round(innerHeight * dpr);
   if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
-  const scale = Math.max(H / 704 * 0.5, Math.min(W / 1000, H / 704));
+  // Telefonon közelebb megyünk, hogy ne legyen minden apró.
+  const near = coarse.matches && room?.playing ? 0.75 * dpr : 0;
+  let scale = Math.max(H / 704 * 0.5, Math.min(W / 1000, H / 704), Math.min(near, W / 620));
+  // Tükrös fejezetnél az egész teremnek látszania kell.
+  const sec = solo && level.sections[chapter];
+  if (sec?.twin && !solo.world.met) scale = Math.min(scale, W / ((sec.beacon - sec.x + 3) * T));
+  zoom = zoom && room?.playing ? zoom + (scale - zoom) * 0.08 : scale;
+  scale = zoom;
   const vw = W / scale, vh = H / scale;
   g.setTransform(scale, 0, 0, scale, 0, 0);
-  const s = room?.playing && levelIdx >= 0 ? sample(now) : null;
+  const s = solo ? soloFrame(now) : room?.playing && levelIdx >= 0 ? sample(now) : null;
   if (s) drawWorld(s, now, vw, vh); else drawTitle(now, vw, vh);
   requestAnimationFrame(frame);
 }

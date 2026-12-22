@@ -13,6 +13,7 @@
 //   hidden:  [x, y, w, h]   láthatatlan kő, csak felvillanás mutatja meg
 //   winds:   [x, w]      balra fújó szél, láda mögött szélárnyék van
 //   seqs:    {id, plates, order, window, secret}   lapok sorrendje; window: ennyi lépésen belül kell
+//   thorns:  [x, y, w, h]   tüske
 //   heavy:   [x, y]      nehéz parázs, a vivője alig tud ugrani
 //   lifts:   {x, y, w, to, need} vagy {x, y, w, to, on}   on = nyomólap mozgatja
 // Az első paraméter mindig a létszám (n), hogy a tornyok magassága ahhoz igazodjon.
@@ -299,12 +300,12 @@ export function buildLevel(level, size) {
   const L = {
     name: level.name, w: 0, sections: [], solids: [], water: [], embers: [], plates: [],
     gates: [], blocks: [], lights: [], crumbles: [], lifts: [],
-    shy: [], hidden: [], winds: [], seqs: [],
+    shy: [], hidden: [], winds: [], seqs: [], thorns: [],
   };
   level.sections.forEach(([type, ...args], i) => {
-    const def = SECTIONS[type], s = def.make(n, ...args), x = L.w, last = i === level.sections.length - 1;
+    const def = (level.defs || SECTIONS)[type], s = def.make(n, ...args), x = L.w, last = i === level.sections.length - 1;
     const id = (v) => `${i}:${v}`;
-    for (const key of ['solids', 'water', 'lights', 'crumbles', 'shy', 'hidden', 'winds']) {
+    for (const key of ['solids', 'water', 'lights', 'crumbles', 'shy', 'hidden', 'winds', 'thorns']) {
       for (const [sx, ...rest] of s[key] || []) L[key].push([x + sx, ...rest]);
     }
     for (const [ex, ey] of s.embers || []) L.embers.push({ x: x + ex, y: ey, sec: i });
@@ -317,7 +318,7 @@ export function buildLevel(level, size) {
     for (const b of s.blocks || []) L.blocks.push({ ...b, x: x + b.x, sec: i });
     // mécses és fejezetkapu
     L.solids.push(floor(x + s.w, 7));
-    L.sections.push({ type, hint: def.hint, x, beacon: x + s.w + 1 });
+    L.sections.push({ type, hint: def.hint, x, beacon: x + s.w + 1, mode: def.mode, echoes: s.echoes, twin: s.twin });
     if (!last) {
       L.solids.push(wall(x + s.w + 6, 14));
       L.gates.push({ sec: i, x: x + s.w + 6, y: 14, w: 1, h: 5 });

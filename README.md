@@ -2,14 +2,15 @@
 
 Online kooperatív puzzle-platformer 2–6 játékosnak, böngészőben. Kis lámpások visznek
 parazsat a kialudt világítótoronyhoz. 30 pálya van öt világban, mindegyik
-6 fejezetből áll. A fejezetek végén mécses az ellenőrzőpont. A tornyok magassága a létszámhoz igazodik.
+6 fejezetből áll. Van egyszemélyes mód is, 16 saját pályával. A fejezetek végén mécses az ellenőrzőpont. A tornyok magassága a létszámhoz igazodik.
 
 ## Indítás
 
 ```sh
 npm install
 npm start        # http://localhost:3000, a PORT változóval átállítható
-npm test         # robotok végigjátsszák az összes pályát 2–6 fővel
+npm test         # robotok végigjátsszák az összes pályát
+node test/make-solutions.js   # egyszemélyes pálya módosítása után
 ```
 
 Egyedül is kipróbálható: a lobbiban hozzáadható egy második játékos ugyanarra a billentyűzetre.
@@ -22,12 +23,27 @@ Egyedül is kipróbálható: a lobbiban hozzáadható egy második játékos ugy
 | 2. játékos ugyanazon a gépen | nyilak | . | - |
 
 Ha a két játékos túl messze kerül egymástól, a képernyő kettéválik.
-Mobilon érintőgombok jelennek meg.
+
+## Telefonon
+
+Nyisd meg a megosztott linket, vagy olvasd be a lobbiban lévő QR-kódot. Érintőgombok jelennek meg; fekvő
+helyzetben kényelmesebb. Ha megszakad a kapcsolat (pl. képernyőzár), a játék magától visszalép a szobába.
+
+## Egyedül
+
+Az „Egyedül játszom” gomb 16 pályát nyit meg, pályánként 5 fejezettel. A böngészőben fut, ezért nincs hálózati késése.
+A trükkgomb az E, telefonon a ✦:
+
+- **Árnyék** – felveszi a mozgásodat; leállításkor visszakerülsz az elejére, az árnyékod pedig megismétli
+- **Ikrek** – az ikred tükrözve vagy a plafonon mozog veled
+- **Bukfenc** – megfordul a gravitáció
+- **Kavalkád** – mindez együtt
 
 ## Felépítés
 
 - `public/shared/levels.js` – fejezettípusok (`SECTIONS`) és a belőlük összerakott pályák (`LEVELS`)
 - `public/shared/sim.js` – fizika és szabályok, 60 lépés/mp
+- `public/shared/solo.js` – az egyszemélyes mód trükkjei, fejezetei és pályái
 - `room.js` – szobák, üzenetek; a szerver számol mindent, 30 pillanatkép/mp
 - `server.js` – helyi Node-szerver, `worker.js` + `wrangler.jsonc` – ugyanez Cloudflare-en
 - `public/` – kliens (canvas, külső könyvtár nélkül)

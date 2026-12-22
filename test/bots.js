@@ -7,9 +7,9 @@ function* all(gens) {
   let live = gens;
   while (live.length) { live = live.filter((g) => !g.next().done); if (live.length) yield; }
 }
-function* wait(n) { while (n--) yield; }
+export function* wait(n) { while (n--) yield; }
 
-function* go(w, p, x, { tol = 6 } = {}) {
+export function* go(w, p, x, { tol = 6 } = {}) {
   const i = w.players.indexOf(p);
   let stuck = 0, last = p.x, hold = 0;
   while (Math.abs(cx(p) - x * T) > tol || !p.support) {
@@ -30,7 +30,7 @@ function* go(w, p, x, { tol = 6 } = {}) {
   p.input = 0;
 }
 // p felugrik `on` fejére; from: honnan indul (csempe)
-function* mount(w, p, on, from) {
+export function* mount(w, p, on, from) {
   while (p.support !== on) {
     if (p.support) {
       yield* go(w, p, from ?? cx(on) / T - 1.3);
