@@ -173,7 +173,12 @@ export class World {
 
   step() {
     this.events.length = 0;
-    if (this.won || !this.players.length) return;
+    if (!this.players.length) return;
+    if (this.won) { // a levegőben lévők még leérnek, de irányítani már nem lehet
+      for (const p of this.players) Object.assign(p, { input: 0, up: false });
+      this.stepPlayers();
+      return;
+    }
     this.stepPlates();
     this.stepLights();
     this.stepCrumbles();

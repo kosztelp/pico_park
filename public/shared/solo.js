@@ -244,7 +244,7 @@ export class SoloWorld extends World {
 
   step() {
     const p = this.me, extra = [];
-    if (this.won) { this.events.length = 0; return; }
+    if (this.won) return super.step();
     this.time++;
     if ((p.input & TRICK) && !(p.prev & TRICK)) this.trick(p, extra);
     this.stepEchoes();

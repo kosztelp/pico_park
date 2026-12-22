@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World, T, RIGHT, JUMP } from '../public/shared/sim.js';
+import { SoloWorld, soloLevel } from '../public/shared/solo.js';
 
 // Mindenki jobbra fut és ugrál.
 function rush(section, { n = 2, only, setup } = {}) {
@@ -48,4 +49,14 @@ test('a kész fejezet ládája nem marad útban', () => {
   w.enter(1);
   w.step();
   assert.deepEqual(w.blocks.map((b) => b.gone), [true, false]);
+});
+
+test('győzelem után a levegőben lévő játékos leér a földre', () => {
+  for (const w of [new World({ name: 'x', sections: [['toronykapu', 1]] }, [1, 2]), new SoloWorld(soloLevel('x', ['lepcso', 1]))]) {
+    w.players.forEach((p, i) => Object.assign(p, { x: w.beacon.x + 10 + i * 40, y: w.beacon.y + 5, vx: 3, vy: -5, support: null }));
+    w.step();
+    assert.ok(w.won && w.players.every((p) => !p.support));
+    for (let i = 0; i < 90; i++) { w.players.forEach((p) => { w.setInput(p.id, RIGHT | JUMP); }); w.step(); }
+    assert.ok(w.won && w.players.every((p) => p.support && p.y + p.h === 19 * T));
+  }
 });
