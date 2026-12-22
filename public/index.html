@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Pislák</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='6' y='9' width='20' height='19' rx='7' fill='%23ffc25c'/%3E%3Cpath d='M9 9h14l-3-5h-8z' fill='%23233a4d'/%3E%3Ccircle cx='13' cy='19' r='2' fill='%23233a4d'/%3E%3Ccircle cx='20' cy='19' r='2' fill='%23233a4d'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 <canvas id="c" aria-label="Játéktér"></canvas>
@@ -17,6 +17,8 @@
   <h1>Pislák</h1>
   <p class="lead">Kialudt a világítótorony. Vigyétek vissza bele a parazsat, együtt.</p>
   <button class="primary" id="solo" type="button">Egyedül játszom</button>
+  <button class="primary" id="duo" type="button">Ketten, ezen a gépen</button>
+  <button class="openCtrl" type="button">Telefon vagy kontroller csatlakoztatása</button>
   <form id="homeForm">
     <label for="name">Neved</label>
     <input id="name" maxlength="12" autocomplete="nickname" placeholder="pl. Zsófi">
@@ -27,11 +29,31 @@
       <button id="join" type="submit">Belépés</button>
     </div>
   </form>
+  <div id="noServer" hidden>
+    <h3>Játék másik gépről</h3>
+    <p class="lead">Ez a változat a GitHubról fut, szerver nélkül. Ha valaki a saját gépéről vagy interneten játszana veled, a játékot a te számítógépedről kell elindítani:</p>
+    <ol>
+      <li>Töltsd le a játékot a <a id="repo" href="https://github.com/kosztelp/pico_parn/tree/claude/keen-cannon-pzguni" target="_blank" rel="noopener">GitHub-oldalról</a> (Code → Download ZIP), és csomagold ki.</li>
+      <li>Kattints duplán az <strong>Inditas.bat</strong> fájlra. Ehhez Node.js kell a gépedre.</li>
+      <li>Hozz létre egy szobát, és küldd el a meghívó linket.</li>
+    </ol>
+  </div>
+</section>
+
+<section id="ctrl" class="screen" hidden>
+  <h2>Kontrollerek</h2>
+  <p class="lead">Olvasd be a telefonoddal, és a telefon lesz a kontroller. A játék ezen a képernyőn marad.</p>
+  <canvas id="ctrlQr" class="qr" width="1" height="1" role="img" aria-label="QR-kód a telefonos kontrollerhez" hidden></canvas>
+  <p id="ctrlState" role="status"></p>
+  <ul id="ctrlList"></ul>
+  <p class="lead">USB-s vagy Bluetooth-kontroller: csatlakoztasd, és nyomj meg rajta egy gombot. Ugrás: A, trükk vagy felvillanás: X, vissza a mécseshez: Select.</p>
+  <button class="primary" id="ctrlDone" type="button">Kész</button>
 </section>
 
 <section id="soloMenu" class="screen" hidden>
-  <h2>Egyedül</h2>
-  <p class="lead">Nincs, aki segítsen. Csak az árnyékod, az ikred és a feje tetejére állt világ.</p>
+  <h2 id="menuTitle"></h2>
+  <p class="lead" id="menuLead"></p>
+  <button class="openCtrl" type="button">Telefon vagy kontroller csatlakoztatása</button>
   <button class="primary" id="soloGo" type="button"></button>
   <div id="soloList"></div>
   <button class="quiet" id="soloBack" type="button">Vissza</button>
@@ -41,7 +63,8 @@
   <p class="lead">A szoba kódja</p>
   <h2 id="roomCode"></h2>
   <button id="copy" type="button">Meghívó link másolása</button>
-  <figure id="qr" hidden><canvas width="1" height="1" role="img" aria-label="QR-kód a meghívó linkhez"></canvas><figcaption>Telefonnal beolvasva egyből ide lehet belépni.</figcaption></figure>
+  <button class="openCtrl" type="button">Telefon vagy kontroller csatlakoztatása</button>
+  <figure id="qr" hidden><canvas class="qr" width="1" height="1" role="img" aria-label="QR-kód a meghívó linkhez"></canvas><figcaption>Telefonnal beolvasva egyből ide lehet belépni.</figcaption></figure>
   <ul id="members"></ul>
   <button id="second" type="button">Második játékos ezen a billentyűzeten</button>
   <div id="hostBox">
@@ -78,6 +101,6 @@
   </div>
 </div>
 <div id="toast" role="status" hidden></div>
-<script type="module" src="/client.js"></script>
+<script type="module" src="client.js"></script>
 </body>
 </html>

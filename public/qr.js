@@ -57,3 +57,15 @@ export function qr(text) {
   }
   return m;
 }
+
+// Kirajzolja a kódot egy vászonra; hamis, ha túl hosszú a szöveg.
+export function drawQr(canvas, text) {
+  const m = qr(text);
+  if (!m) return false;
+  const q = canvas.getContext('2d'), n = m.length + 8;
+  canvas.width = canvas.height = n * 4;
+  q.fillStyle = '#fff'; q.fillRect(0, 0, n * 4, n * 4);
+  q.fillStyle = '#14283a';
+  m.forEach((row, y) => row.forEach((on, x) => { if (on) q.fillRect((x + 4) * 4, (y + 4) * 4, 4, 4); }));
+  return true;
+}

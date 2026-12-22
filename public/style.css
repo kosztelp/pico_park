@@ -55,7 +55,11 @@ button.quiet{background:none;border-color:transparent;color:var(--dim);align-sel
 #soloList button{display:flex;justify-content:space-between;gap:12px;width:100%;text-align:left}
 #soloList small{color:var(--ember);font-size:16px;white-space:nowrap}
 #qr{margin:0;display:flex;gap:14px;align-items:center;color:var(--dim);font-size:16px}
-#qr canvas{position:static;inset:auto;width:132px;height:132px;flex:none;border-radius:8px;image-rendering:pixelated}
+canvas.qr{position:static;inset:auto;width:132px;height:132px;flex:none;border-radius:8px;image-rendering:pixelated}#ctrlQr{width:232px;height:232px}
+#noServer h3{margin:18px 0 4px;font-size:21px;font-weight:800}#noServer ol{margin:8px 0;padding-left:22px}#noServer a{color:var(--ember)}
+#ctrl h2{font-size:52px;letter-spacing:0}
+#ctrlList{list-style:none;margin:0;padding:0;display:grid;gap:8px}#ctrlList li{display:flex;justify-content:space-between;align-items:center;gap:10px}
+#home{justify-content:safe center!important}
 .touchKeys{display:none;color:var(--dim);font-size:16px}
 body,#touch{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 input{user-select:text;-webkit-user-select:text}

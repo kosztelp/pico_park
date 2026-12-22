@@ -1,7 +1,8 @@
-import { LEVELS, WORLDS, buildLevel } from '/shared/levels.js';
-import { T, TICK_MS, PW, PH, LEFT, RIGHT, JUMP } from '/shared/sim.js';
-import { SOLO_LEVELS, SOLO_WORLDS, SoloWorld, TRICK } from '/shared/solo.js';
-import { qr } from '/qr.js';
+import { LEVELS, WORLDS, buildLevel } from './shared/levels.js';
+import { World, T, TICK_MS, PW, PH, LEFT, RIGHT, JUMP } from './shared/sim.js';
+import { SOLO_LEVELS, SOLO_WORLDS, SoloWorld, TRICK } from './shared/solo.js';
+import { drawQr } from './qr.js';
+import { controllers } from './controllers.js';
 
 const $ = (id) => document.getElementById(id);
 const COLORS = ['#ffc25c', '#ff8f78', '#8fe0b0', '#8ec9ff', '#e3a6f2', '#f4f0dc'];
@@ -13,12 +14,13 @@ const flares = new Map();
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* privát mód */ } } };
 
 // ---------- hálózat ----------
-const levels = () => (solo ? SOLO_LEVELS : LEVELS);
-const send = (m) => { if (solo) soloSend(m); else if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
+const levels = () => (alone() ? SOLO_LEVELS : LEVELS);
+const alone = () => !!solo && !solo.duo;
+const send = (m) => { if (solo) localSend(m); else if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
 
 let retry = 0;
 function connect(first) {
-  stopSolo();
+  stopLocal();
   if (ws) { ws.onclose = ws.onmessage = null; ws.close(); }
   // A szobakód a címben is benne van: a Cloudflare ez alapján találja meg a szobát.
   const query = first.code ? `?szoba=${encodeURIComponent(first.code)}` : '';
@@ -103,72 +105,83 @@ const trickHelp = () => {
 };
 // A ✦ gomb azt írja ki, amit éppen csinál.
 function showTrick() {
-  const mode = solo && level ? level.sections[chapter]?.mode : null;
+  const mode = alone() && level ? level.sections[chapter]?.mode : null;
   const label = mode === 'echo' ? (solo.world.rec ? 'Állj' : 'Felvétel') : mode === 'flip' ? 'Fordít' : '';
   $('trick').hidden = mode === 'twin';
   $('trick').classList.toggle('big', !!label);
   if ($('trick').lastElementChild.textContent !== label) {
     $('trick').lastElementChild.textContent = label;
     $('trick').ariaLabel = label || 'Felvillanás';
+    controllers.setLabel(label);
   }
 }
 
-// ---------- egyszemélyes mód: a világ itt, a böngészőben fut ----------
-let solo = null; // {world, n, last, acc, prev, cur, winTicks, bits}
-const progress = (() => { try { return JSON.parse(store.get('pislak-egyedul')) || {}; } catch { return {}; } })();
-progress.best ??= {}; // pálya → legjobb idő mp-ben
+// ---------- helyi játék: a világ itt, a böngészőben fut, szerver nélkül ----------
+// solo.duo: ketten egy gépen a közös pályákon; különben az egyszemélyes mód
+let solo = null; // {duo, world, n, last, acc, prev, cur, winTicks, bits, pulse}
+const load = (key) => { try { return JSON.parse(store.get(key)) || {}; } catch { return {}; } };
+const saved = { solo: load('pislak-egyedul'), duo: load('pislak-ketten') };
+for (const p of Object.values(saved)) p.best ??= {}; // pálya → legjobb idő mp-ben
 
-function startSolo(n, section = 0, time = 0) {
+function startLocal(duo, n, section = 0, time = 0) {
   if (ws) { ws.onclose = ws.onmessage = null; ws.close(); ws = null; }
-  solo = { n, world: new SoloWorld(SOLO_LEVELS[n], section), last: performance.now(), acc: 0, winTicks: 0, bits: 0, pulse: 0 };
-  solo.world.time = time;
-  solo.prev = solo.cur = solo.world.snapshot();
-  room = { solo: true, playing: true, host: true, mine: [1], max: 1, min: 1, members: [
-    { id: 1, name: '', color: 0 }, { id: 2, name: '', color: 3 },
+  retry = 0;
+  const world = duo ? new World(n, [1, 2], { section }) : new SoloWorld(SOLO_LEVELS[n], section);
+  world.time = time;
+  solo = { duo, n, world, last: performance.now(), acc: 0, winTicks: 0, bits: [0, 0], pulse: 0 };
+  solo.prev = solo.cur = world.snapshot();
+  room = { solo: true, playing: true, host: true, mine: duo ? [1, 2] : [1], max: 1, min: 1, members: [
+    { id: 1, name: duo ? '1' : '', color: 0 }, { id: 2, name: duo ? '2' : '', color: duo ? 1 : 3 },
   ] };
   held.fill(0); sent.fill(0);
-  setLevel(n, 1);
+  setLevel(n, duo ? 2 : 1);
   setChapter(section);
-  saveSolo();
+  saveLocal();
   $('soloMenu').hidden = true;
   showUI();
+  updateInput(); // ami épp le van nyomva, az számítson
 }
-function stopSolo() { if (solo) { solo = null; room = null; levelIdx = -1; } }
-function saveSolo() {
-  Object.assign(progress, { level: solo.n, section: solo.world.section, time: solo.world.time });
-  store.set('pislak-egyedul', JSON.stringify(progress));
+function stopLocal() { if (solo) { solo = null; room = null; levelIdx = -1; } }
+function saveLocal() {
+  const key = solo.duo ? 'duo' : 'solo';
+  Object.assign(saved[key], { level: solo.n, section: solo.world.section, time: solo.world.time });
+  store.set(solo.duo ? 'pislak-ketten' : 'pislak-egyedul', JSON.stringify(saved[key]));
 }
-function soloSend(m) {
-  const w = solo.world;
-  if (m.t === 'input') solo.bits = m.b;
-  if (m.t === 'flare') { if (w.mode === 'twin') return; solo.pulse = 2; }
-  if (m.t === 'respawn') w.respawn();
-  if (m.t === 'restart') startSolo(solo.n, w.section, w.time);
-  if (m.t === 'lobby') { stopSolo(); showUI(); openSolo(); }
+function localSend(m) {
+  const w = solo.world, { duo } = solo;
+  if (m.t === 'input') solo.bits[m.s] = m.b;
+  if (m.t === 'flare') {
+    if (!duo) { if (w.mode !== 'twin') solo.pulse = 2; } else { flares.set(m.s + 1, performance.now()); sound('flare'); }
+  }
+  if (m.t === 'respawn') w.respawn(m.s + 1);
+  if (m.t === 'restart' && !w.won) startLocal(duo, solo.n, w.section, w.time);
+  if (m.t === 'lobby') { stopLocal(); openMenu(duo); }
 }
-function soloFrame(now) {
+function localFrame(now) {
   const dt = document.hidden ? 0 : Math.min(100, now - solo.last);
   solo.last = now;
   solo.acc += dt;
   while (solo.acc >= TICK_MS) {
     solo.acc -= TICK_MS;
-    const w = solo.world;
-    w.setInput(1, solo.bits | (solo.pulse > 0 ? TRICK : 0));
+    const { duo, n, world: w } = solo;
+    if (duo) { w.setInput(1, solo.bits[0]); w.setInput(2, solo.bits[1]); w.time++; }
+    else w.setInput(1, solo.bits[0] | (solo.pulse > 0 ? TRICK : 0));
     if (solo.pulse > -1) solo.pulse--;
     w.step();
     w.events.forEach(sound);
-    if (w.section !== chapter) { setChapter(w.section); saveSolo(); }
+    if (w.section !== chapter) { setChapter(w.section); saveLocal(); }
     if (w.won) {
       if (!solo.winTicks++) {
         winAt = now;
-        const t = Math.round(w.time / 60);
-        progress.best[solo.n] = Math.min(progress.best[solo.n] ?? Infinity, t);
-        saveSolo();
+        const { best } = saved[duo ? 'duo' : 'solo'];
+        best[n] = Math.min(best[n] ?? Infinity, Math.round(w.time / 60));
+        saveLocal();
       }
       if (solo.winTicks > 210) {
-        if (SOLO_LEVELS[solo.n + 1]) { startSolo(solo.n + 1); return soloFrame(now); }
-        stopSolo(); showUI(); openSolo();
-        toast('Egyedül is minden tornyot meggyújtottál!', 8000);
+        if (levels()[n + 1]) { startLocal(duo, n + 1); return localFrame(now); }
+        stopLocal();
+        openMenu(duo);
+        toast('Ég a fény minden toronyban. Végigvittétek a játékot!', 8000);
         return null;
       }
     }
@@ -179,27 +192,34 @@ function soloFrame(now) {
   return mix(solo.prev, solo.cur, solo.acc / TICK_MS);
 }
 const clockText = (t) => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
-function openSolo() {
-  $('home').hidden = true;
+function openMenu(duo) {
   $('soloMenu').hidden = false;
-  const at = SOLO_LEVELS[progress.level] ? progress.level : 0;
-  const inside = SOLO_LEVELS[at].sections[progress.section] && progress.section > 0;
-  $('soloGo').textContent = progress.level === undefined ? 'Kezdés' : `Folytatás: ${at + 1}. pálya, ${(inside ? progress.section : 0) + 1}. fejezet`;
-  $('soloGo').onclick = () => { audio(); startSolo(at, inside ? progress.section : 0, inside ? progress.time || 0 : 0); };
-  $('soloList').replaceChildren(...SOLO_WORLDS.flatMap((name, k) => {
+  showUI();
+  const list = duo ? LEVELS : SOLO_LEVELS, worlds = duo ? WORLDS : SOLO_WORLDS, per = duo ? 6 : 4;
+  const p = saved[duo ? 'duo' : 'solo'];
+  $('menuTitle').textContent = duo ? 'Ketten' : 'Egyedül';
+  $('menuLead').textContent = !duo ? 'Nincs, aki segítsen. Csak az árnyékod, az ikred és a feje tetejére állt világ.'
+    : coarse.matches ? 'Az egyik játékos az érintőgombokkal játszik, a másiknak kontroller vagy egy másik telefon kell.'
+      : '1. játékos: A, D, W, felvillanás E, vissza a mécseshez R. 2. játékos: nyilak, felvillanás pont, vissza a mécseshez kötőjel.';
+  const at = list[p.level] ? p.level : 0;
+  const inside = list[at].sections[p.section] && p.section > 0;
+  $('soloGo').textContent = p.level === undefined ? 'Kezdés' : `Folytatás: ${at + 1}. pálya, ${(inside ? p.section : 0) + 1}. fejezet`;
+  $('soloGo').onclick = () => { audio(); startLocal(duo, at, inside ? p.section : 0, inside ? p.time || 0 : 0); };
+  $('soloList').replaceChildren(...worlds.flatMap((name, k) => {
     const h = document.createElement('h3'), box = document.createElement('div');
     h.textContent = name;
-    SOLO_LEVELS.slice(k * 4, k * 4 + 4).forEach((l, i) => {
-      const n = k * 4 + i, b = document.createElement('button'), t = document.createElement('small');
+    list.slice(k * per, k * per + per).forEach((l, i) => {
+      const n = k * per + i, b = document.createElement('button'), t = document.createElement('small');
       b.type = 'button';
       b.append(`${n + 1}. ${l.name}`, t);
-      if (progress.best[n] !== undefined) t.textContent = `✓ ${clockText(progress.best[n])}`;
-      b.onclick = () => { audio(); startSolo(n); };
+      if (p.best[n] !== undefined) t.textContent = `✓ ${clockText(p.best[n])}`;
+      b.onclick = () => { audio(); startLocal(duo, n); };
       box.append(b);
     });
     return [h, box];
   }));
 }
+
 
 // ---------- felület ----------
 let toastTimer;
@@ -211,8 +231,9 @@ function toast(text, ms = 4000) {
 }
 
 function showUI() {
-  $('home').hidden = !!room || !$('soloMenu').hidden;
-  $('lobby').hidden = !room || room.playing;
+  const overlay = !$('soloMenu').hidden || !$('ctrl').hidden;
+  $('home').hidden = !!room || overlay;
+  $('lobby').hidden = !room || room.playing || overlay;
   $('hud').hidden = !room?.playing;
   $('touch').hidden = !room?.playing || !coarse.matches;
   showTrick();
@@ -221,7 +242,7 @@ function showUI() {
   $('restart').hidden = $('toLobby').hidden = !room.host;
   $('toLobby').textContent = room.solo ? 'Menü' : 'Lobbi';
   if (room.solo) return;
-  drawQr();
+  showInvite();
   $('roomCode').textContent = room.code;
   $('members').replaceChildren(...room.members.map((p) => {
     const li = document.createElement('li'), dot = document.createElement('i');
@@ -242,16 +263,10 @@ function showUI() {
   $('waitMsg').textContent = !enough ? 'Még legalább egy játékos kell az induláshoz.' : room.host ? '' : 'A házigazda indítja a játékot.';
 }
 
-const inviteLink = () => `${room.share || location.origin}/?szoba=${room.code}`;
-function drawQr() {
-  const local = /^(localhost|127\.|\[::1\])/.test(new URL(inviteLink()).host), m = local ? null : qr(inviteLink());
-  $('qr').hidden = !m; // localhost címmel a telefon nem menne semmire
-  if (!m) return;
-  const c = $('qr').querySelector('canvas'), q = c.getContext('2d'), n = m.length + 8;
-  c.width = c.height = n * 4;
-  q.fillStyle = '#fff'; q.fillRect(0, 0, n * 4, n * 4);
-  q.fillStyle = '#14283a';
-  m.forEach((row, y) => row.forEach((on, x) => { if (on) q.fillRect((x + 4) * 4, (y + 4) * 4, 4, 4); }));
+const inviteLink = () => `${room.share ? `${room.share}/` : new URL('.', location.href).href}?szoba=${room.code}`;
+function showInvite() {
+  const link = inviteLink(), c = $('qr').querySelector('canvas');
+  $('qr').hidden = isLocal(new URL(link).host) || !drawQr(c, link); // localhost címmel a telefon nem menne semmire
 }
 
 // Játék közben ne aludjon el a telefon képernyője.
@@ -276,7 +291,54 @@ $('full').onclick = async () => {
   } catch { /* nem engedi a böngésző */ }
 };
 document.addEventListener('fullscreenchange', () => { $('full').textContent = document.fullscreenElement ? 'Kilépés' : 'Teljes képernyő'; });
-$('solo').onclick = () => { audio(); openSolo(); };
+$('solo').onclick = () => { audio(); openMenu(false); };
+$('duo').onclick = () => { audio(); openMenu(true); };
+
+// ---------- kontrollerek ----------
+// A telefon ide lép be; localhostról a telefon nem érné el ezt a gépet, ezért ott a GitHubos oldal a cél.
+const PAGES = 'https://kosztelp.github.io/pico_parn/public/';
+const isLocal = (host) => /^(localhost|127\.|\[::1\])/.test(host);
+let ctrlFrom = null;
+document.querySelectorAll('.openCtrl').forEach((b) => { b.onclick = () => {
+  audio();
+  ctrlFrom = $('soloMenu').hidden ? null : 'soloMenu';
+  $('soloMenu').hidden = true;
+  $('ctrl').hidden = false;
+  showUI();
+  controllers.open();
+  showControllers();
+}; });
+$('ctrlDone').onclick = () => { $('ctrl').hidden = true; if (ctrlFrom) $(ctrlFrom).hidden = false; showUI(); };
+function showControllers() {
+  if ($('ctrl').hidden) return;
+  const { id, state, devices } = controllers;
+  $('ctrlState').textContent = { ready: devices.some((d) => d.phone) ? '' : 'Várom a telefont…', error: 'Nem sikerült elérni a párosító szolgáltatást. Van internet? Újrapróbálom.' }[state] ?? 'Kapcsolódás…';
+  const base = isLocal(location.host) ? PAGES : new URL('.', location.href).href;
+  $('ctrlQr').hidden = state !== 'ready' || !drawQr($('ctrlQr'), `${base}kontroller.html#${id}`);
+  $('ctrlList').replaceChildren(...devices.map((d) => {
+    const li = document.createElement('li'), b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = `${d.slot + 1}. játékos`;
+    b.title = 'Kattints a cseréhez';
+    b.onclick = () => controllers.assign(d, 1 - d.slot);
+    li.append(d.name, b);
+    return li;
+  }));
+}
+controllers.on = {
+  input: () => updateInput(),
+  action: (a, slot) => { if (room?.playing) send({ t: a, s: room.mine.length > 1 ? slot : 0 }); },
+  change: (text) => { if (text) toast(text); showControllers(); },
+};
+
+// Van-e mögöttünk játékszerver? GitHub Pagesen nincs, ott csak helyben lehet játszani.
+(async () => {
+  let server = false;
+  try { server = !location.hostname.endsWith('github.io') && (await (await fetch('healthz')).text()).trim() === 'ok'; } catch { /* nincs */ }
+  $('homeForm').hidden = !server;
+  $('noServer').hidden = server;
+  if (!server && $('code').value) toast('Ezen az oldalon nincsenek szobák. Kérd el a barátodtól a friss linket.', 8000);
+})();
 $('soloBack').onclick = () => { $('soloMenu').hidden = true; showUI(); };
 
 WORLDS.forEach((name, k) => {
@@ -301,7 +363,7 @@ $('second').onclick = () => send({ t: 'second', name: `${($('name').value || 'N�
 $('start').onclick = () => { send({ t: 'start', level: +$('level').value }); $('start').blur(); };
 $('restart').onclick = (e) => { send({ t: 'restart' }); e.target.blur(); };
 $('toLobby').onclick = () => send({ t: 'lobby' });
-$('leave').onclick = () => { send({ t: 'leave' }); room = null; retry = 0; history.replaceState(null, '', '/'); showUI(); };
+$('leave').onclick = () => { send({ t: 'leave' }); room = null; retry = 0; history.replaceState(null, '', location.pathname); showUI(); };
 $('copy').onclick = async () => {
   const link = inviteLink();
   try { await navigator.clipboard.writeText(link); toast('Kimásoltam a linket.'); } catch { toast(link, 12000); }
@@ -316,8 +378,8 @@ let touchBits = 0;
 
 function updateInput() {
   const two = room?.mine.length > 1;
-  held[0] = touchBits;
-  held[1] = 0;
+  held[0] = touchBits | controllers.bits(0) | (two ? 0 : controllers.bits(1));
+  held[1] = two ? controllers.bits(1) : 0;
   for (const code of down) {
     held[0] |= WASD[code] || 0;
     held[two ? 1 : 0] |= ARROWS[code] || 0;
@@ -464,7 +526,7 @@ const PALETTES = [
   { sky: ['#0c1430', '#25305e', '#565a93'], hills: ['#2b3766', '#202a52', '#171f3f'], moss: '#7f8fd0' },
 ];
 
-const palette = () => PALETTES[Math.max(0, solo ? [0, 3, 4, 2, 1][Math.floor(levelIdx / 4)] : Math.floor(levelIdx / 6))];
+const palette = () => PALETTES[Math.max(0, alone() ? [0, 3, 4, 2, 1][Math.floor(levelIdx / 4)] : Math.floor(levelIdx / 6))];
 
 function backdrop(vw, vh, now, lit) {
   const pal = palette();
@@ -596,8 +658,8 @@ function drawWorld(s, now, vw, vh) {
   const under = $('touch').hidden ? 0 : 70; // a gombok a talajra kerüljenek, ne a játékra
   camY = vh >= 704 + under ? -(vh - 704 - under) * 0.6 : // álló telefonon lejjebb kerül a pálya
      camY + (Math.max(-60, Math.min(704 + under - vh, wantY)) - camY) * 0.12;
-  let xs = s.p.filter((p) => solo || room.mine.includes(p[0])).map((p) => p[1] + PW / 2).sort((a, b) => a - b);
-  if (solo) xs = [(xs[0] + xs.at(-1)) / 2]; // az ikreddel együtt vagy középen
+  let xs = s.p.filter((p) => alone() || room.mine.includes(p[0])).map((p) => p[1] + PW / 2).sort((a, b) => a - b);
+  if (alone()) xs = [(xs[0] + xs.at(-1)) / 2]; // az ikreddel együtt vagy középen
   const apart = xs.length === 2 ? xs[1] - xs[0] : 0;
   // Két külön küszöb, hogy a határon ne villogjon oda-vissza.
   if (!split && apart > vw - 160) split = [camX, camX + vw / 2];
@@ -642,7 +704,7 @@ function drawView(s, now, vw, vh) {
     const lit = i < s.c || (i === s.c && s.bc[0]), x = sec.beacon * T, y = 19 * T;
     if (i === s.c && lit && !s.w) { g.fillStyle = '#ffc25c26'; g.fillRect(x, y - 96, 4 * T, 96); }
     (last ? drawBeacon : drawBrazier)(x, y, embers, lit, now);
-    if (i === s.c && lit && !s.w) text(`${s.bc[1]}/${solo ? 1 : s.p.length}`, x + 2 * T, y - (last ? 234 : 92), 22, '#ffe3a1');
+    if (i === s.c && lit && !s.w) text(`${s.bc[1]}/${alone() ? 1 : s.p.length}`, x + 2 * T, y - (last ? 234 : 92), 22, '#ffe3a1');
   });
 
   L.lights.forEach(([x, y, w], i) => {
@@ -804,6 +866,7 @@ function drawTitle(now, vw, vh) {
 
 let zoom = 0;
 function frame() {
+  controllers.poll();
   const now = performance.now(), dpr = Math.min(2, devicePixelRatio || 1);
   const W = Math.round(innerWidth * dpr), H = Math.round(innerHeight * dpr);
   if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
@@ -817,7 +880,7 @@ function frame() {
   scale = zoom;
   const vw = W / scale, vh = H / scale;
   g.setTransform(scale, 0, 0, scale, 0, 0);
-  const s = solo ? soloFrame(now) : room?.playing && levelIdx >= 0 ? sample(now) : null;
+  const s = solo ? localFrame(now) : room?.playing && levelIdx >= 0 ? sample(now) : null;
   if (s) drawWorld(s, now, vw, vh); else drawTitle(now, vw, vh);
   requestAnimationFrame(frame);
 }

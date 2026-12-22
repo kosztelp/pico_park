@@ -7,6 +7,7 @@ const SILENT_MS = 45000; // ennyi csend után halottnak vesszük a kapcsolatot
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === '/healthz') return new Response('ok');
     if (url.pathname !== '/ws') return new Response('Nincs ilyen oldal.', { status: 404 });
     if (request.headers.get('Upgrade') !== 'websocket') return new Response('WebSocket kell.', { status: 426 });
     const wanted = (url.searchParams.get('szoba') || '').toUpperCase();

@@ -24,6 +24,18 @@ Egyedül is kipróbálható: a lobbiban hozzáadható egy második játékos ugy
 
 Ha a két játékos túl messze kerül egymástól, a képernyő kettéválik.
 
+## GitHubról, telepítés nélkül
+
+<https://kosztelp.github.io/pico_parn/> – egyedül vagy ketten egy gépen. A játék ilyenkor teljesen a böngészőben fut.
+Bekapcsolása: Settings → Pages → Deploy from a branch → az ág és a `/ (root)` mappa. Szobák itt nincsenek; ahhoz, hogy
+más gépről is játsszanak veled, az `Inditas.bat` kell (lásd lent).
+
+## Kontrollerek
+
+A „Telefon vagy kontroller csatlakoztatása” gomb QR-kódot mutat: a beolvasó telefon kontrollerré válik.
+USB-s és Bluetooth-kontroller is használható (ugrás A, trükk X, vissza a mécseshez Select).
+A telefon közvetlenül (WebRTC) küldi a gombokat, a két eszköz a PeerJS ingyenes, nyilvános szolgáltatásán át talál egymásra.
+
 ## Telefonon
 
 Nyisd meg a megosztott linket, vagy olvasd be a lobbiban lévő QR-kódot. Érintőgombok jelennek meg; fekvő
@@ -45,9 +57,10 @@ A trükkgomb az E, telefonon a ✦:
 - `public/shared/levels.js` – fejezettípusok (`SECTIONS`) és a belőlük összerakott pályák (`LEVELS`)
 - `public/shared/sim.js` – fizika és szabályok, 60 lépés/mp
 - `public/shared/solo.js` – az egyszemélyes mód trükkjei, fejezetei és pályái
+- `public/controllers.js`, `public/kontroller.html` – telefonos és rendes kontrollerek
 - `room.js` – szobák, üzenetek; a szerver számol mindent, 30 pillanatkép/mp
 - `server.js` – helyi Node-szerver, `worker.js` + `wrangler.jsonc` – ugyanez Cloudflare-en
-- `public/` – kliens (canvas, külső könyvtár nélkül)
+- `public/` – kliens (canvas)
 
 ## Játék barátokkal, tunnelen keresztül (Windows)
 
@@ -61,4 +74,5 @@ A Cloudflare irányítópultján: Workers → új alkalmazás → GitHub-repó i
 deploy parancs `npx wrangler deploy`. Parancssorból (Node 22.19+): `npm run deploy`, első alkalommal
 böngészős bejelentkezéssel. Minden szoba egy külön Durable Object; új verzió kitételekor a futó szobák megszakadnak.
 
+A telefonos kontroller a PeerJS könyvtárat használja (MIT, `public/vendor/peerjs-LICENSE.txt`).
 A Baloo 2 betűtípus licence: `public/fonts/OFL.txt` (SIL OFL 1.1).
