@@ -6,6 +6,11 @@ import { loadPeer, peerOptions } from './controllers.js';
 const PREFIX = 'pislak-szoba-', BEAT = 3000, SILENT = 12000, MAX_CONNS = 12;
 const VERSION = new URL(import.meta.url).searchParams.get('v') || ''; // eltérő verzióval más pályák futnának a két gépen
 const newKey = () => Math.random().toString(36).slice(2, 14);
+// A párosító csak ezzel a kulccsal adja vissza a kódot a frissített lapnak, amíg a régi kapcsolat foglalása él.
+const token = (() => {
+  const fresh = newKey();
+  try { const t = sessionStorage.getItem('pislak-gazda-kulcs') || fresh; sessionStorage.setItem('pislak-gazda-kulcs', t); return t; } catch { return fresh; }
+})();
 const me = newKey(); // erről ismeri meg a házigazda, aki visszalép
 
 // Jelzés másodpercenként sokszor, akkor is, ha a lap a háttérben van: a Worker óráját a böngésző nem lassítja le.
@@ -85,7 +90,7 @@ export function hostSocket(code = '') {
 
   function listen(Peer) {
     if (s.readyState === 3) return;
-    const id = wanted ||= randomCode(), p = peer = new Peer(PREFIX + id, peerOptions());
+    const id = wanted ||= randomCode(), p = peer = new Peer(PREFIX + id, { token, ...peerOptions() });
     const late = setTimeout(() => { if (s.readyState === 0) { p.destroy(); s.ended('Nem érem el a párosító szolgáltatást. Van internet? Próbáld újra.'); } }, 15000);
     p.on('open', () => {
       clearTimeout(late);
