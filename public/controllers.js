@@ -3,10 +3,14 @@
 import { LEFT, RIGHT, JUMP } from './shared/sim.js';
 
 export const PREFIX = 'pislak-';
-const ABC = 'abcdefghjkmnpqrstuvwxyz23456789', MAX_PHONES = 4, SILENT_MS = 3500;
-const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => ABC[b % ABC.length]).join('');
-const keep = (id) => { try { sessionStorage.setItem('pislak-kontroller', id); } catch { /* privát mód */ } };
-const kept = () => { try { return sessionStorage.getItem('pislak-kontroller'); } catch { return null; } };
+const ABC = 'abcdefghjkmnpqrstuvwxyz23456789', MAX_PHONES = 4, CODE = 5, SILENT_MS = 3500;
+const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(CODE)), (b) => ABC[b % ABC.length]).join('');
+export const isCode = (v) => new RegExp(`^[${ABC}]{${CODE}}$`).test(v);
+// A gép kódja megmarad, hogy a telefon máskor is ugyanazzal léphessen be. A kulcs bizonyítja a párosítónak, hogy a miénk.
+const memory = (k, v) => { try { if (v !== undefined) localStorage.setItem(k, v); return localStorage.getItem(k) || ''; } catch { return v || ''; } };
+const keep = (id) => memory('pislak-gepkod', id);
+const kept = () => { const id = memory('pislak-gepkod'); return isCode(id) ? id : ''; };
+const token = memory('pislak-gepkulcs') || memory('pislak-gepkulcs', newId() + newId() + newId());
 
 let loading;
 export const loadPeer = () => globalThis.Peer ? Promise.resolve(globalThis.Peer) : loading ??= new Promise((resolve, reject) => {
@@ -55,7 +59,7 @@ export const controllers = {
     try {
       const Peer = await loadPeer();
       this.id = kept() || newId();
-      this.listen(new Peer(PREFIX + this.id, peerOptions()));
+      this.listen(new Peer(PREFIX + this.id, { token, ...peerOptions() }));
     } catch { this.retry(); }
   },
   set(state) { this.state = state; this.on.change?.(); },

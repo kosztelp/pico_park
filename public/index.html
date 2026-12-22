@@ -2,7 +2,7 @@
 <html lang="hu">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#14283a">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -11,12 +11,12 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <title>Pislák</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='6' y='9' width='20' height='19' rx='7' fill='%23ffc25c'/%3E%3Cpath d='M9 9h14l-3-5h-8z' fill='%23233a4d'/%3E%3Ccircle cx='13' cy='19' r='2' fill='%23233a4d'/%3E%3Ccircle cx='20' cy='19' r='2' fill='%23233a4d'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=3c40826ff3">
+<link rel="stylesheet" href="style.css?v=b528326c64">
 <script>
 // Letöltött fájlként megnyitva a böngésző letiltja a kódot: átmegyünk az online játékra.
 if (location.protocol === 'file:') location.replace('https://kosztelp.github.io/pico_park/public/');
 </script>
-<script type="importmap">{"imports":{"./client.js":"./client.js?v=3c40826ff3","./kontroller.js":"./kontroller.js?v=3c40826ff3","./controllers.js":"./controllers.js?v=3c40826ff3","./view.js":"./view.js?v=3c40826ff3","./qr.js":"./qr.js?v=3c40826ff3","./stick.js":"./stick.js?v=3c40826ff3","./look.js":"./look.js?v=3c40826ff3","./shared/sim.js":"./shared/sim.js?v=3c40826ff3","./shared/maps.js":"./shared/maps.js?v=3c40826ff3","./shared/levels.js":"./shared/levels.js?v=3c40826ff3","./shared/solo.js":"./shared/solo.js?v=3c40826ff3","./shared/score.js":"./shared/score.js?v=3c40826ff3","./shared/custom.js":"./shared/custom.js?v=3c40826ff3","./shared/versus.js":"./shared/versus.js?v=3c40826ff3","./shared/room.js":"./shared/room.js?v=3c40826ff3","./editor.js":"./editor.js?v=3c40826ff3","./net.js":"./net.js?v=3c40826ff3"}}</script>
+<script type="importmap">{"imports":{"./client.js":"./client.js?v=b528326c64","./kontroller.js":"./kontroller.js?v=b528326c64","./controllers.js":"./controllers.js?v=b528326c64","./view.js":"./view.js?v=b528326c64","./qr.js":"./qr.js?v=b528326c64","./stick.js":"./stick.js?v=b528326c64","./look.js":"./look.js?v=b528326c64","./shared/sim.js":"./shared/sim.js?v=b528326c64","./shared/maps.js":"./shared/maps.js?v=b528326c64","./shared/levels.js":"./shared/levels.js?v=b528326c64","./shared/solo.js":"./shared/solo.js?v=b528326c64","./shared/score.js":"./shared/score.js?v=b528326c64","./shared/custom.js":"./shared/custom.js?v=b528326c64","./shared/versus.js":"./shared/versus.js?v=b528326c64","./shared/room.js":"./shared/room.js?v=b528326c64","./editor.js":"./editor.js?v=b528326c64","./net.js":"./net.js?v=b528326c64"}}</script>
 <script>
 // Ha indulás közben hiba van: egyszer mindent frissen letöltünk, és újratöltjük a lapot. Ha így sem megy, kiírjuk.
 addEventListener('error', async (e) => {
@@ -153,8 +153,15 @@ addEventListener('error', async (e) => {
 
 <section id="ctrl" class="screen" hidden>
   <h2>Kontrollerek</h2>
+  <form id="bePad">
+    <h3>Ez a telefon legyen a kontroller</h3>
+    <p class="lead">Írd be a kódot, amit a gép mutat: a Kontroller menüben 5 jel, online szobában a szoba 4 betűje.</p>
+    <div class="row"><input id="padCode" maxlength="5" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-label="A gép kódja" placeholder="KÓD"><button class="primary" type="submit">Mehet</button></div>
+    <h3>Más telefonja legyen a kontroller</h3>
+  </form>
   <p class="lead">Olvasd be a telefonoddal, és a telefon lesz a kontroller. A játék ezen a képernyőn marad.</p>
   <canvas id="ctrlQr" class="qr" width="1" height="1" role="img" aria-label="QR-kód a telefonos kontrollerhez" hidden></canvas>
+  <p id="ctrlCode" hidden>Kód: <strong></strong></p>
   <p id="ctrlState" role="status"></p>
   <ul id="ctrlList"></ul>
   <p class="lead">USB-s vagy Bluetooth-kontroller: csatlakoztasd, és nyomj meg rajta egy gombot. Ugrás: A, trükk vagy felvillanás: X, vissza a mécseshez: Select.</p>
@@ -279,6 +286,6 @@ addEventListener('error', async (e) => {
 </div>
 <div id="rotate" role="alert"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="15" y="5" width="18" height="38" rx="4"/></svg><strong>Fordítsd el a telefont!</strong><button class="primary" id="turn" type="button">Teljes képernyő elforgatva</button><p>Fekvő helyzetben lehet játszani. Ha a telefon nem fordítja el a képet, nyomd meg a gombot, és tartsd úgy, hogy a telefon teteje balra nézzen.</p></div>
 <div id="toast" role="status" hidden></div>
-<script type="module" src="client.js?v=3c40826ff3"></script>
+<script type="module" src="client.js?v=b528326c64"></script>
 </body>
 </html>

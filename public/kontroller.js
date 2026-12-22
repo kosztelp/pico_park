@@ -1,12 +1,13 @@
 // A telefon oldala: csak gombokat küld a játékot futtató gépnek.
 import { LEFT, RIGHT, JUMP } from './shared/sim.js';
 import { stick } from './stick.js';
-import { fullButtons, turnButton, updateTurn } from './view.js';
+import { fullButtons, installHelp, installed, turnButton, updateTurn } from './view.js';
 import { emoteButtons } from './look.js';
-import { PREFIX, loadPeer, peerOptions } from './controllers.js';
+import { PREFIX, isCode, loadPeer, peerOptions } from './controllers.js';
 
 const $ = (id) => document.getElementById(id);
-const id = location.hash.slice(1);
+const id = location.hash.slice(1).toLowerCase();
+try { if (isCode(id)) localStorage.setItem('pislak-gep', id); } catch { /* privát mód */ }
 const key = (() => { // erről ismer meg minket a gép, ha újra belépünk
   const fresh = Math.random().toString(36).slice(2, 14);
   try { const k = sessionStorage.getItem('pislak-telefon') || fresh; sessionStorage.setItem('pislak-telefon', k); return k; } catch { return fresh; }
@@ -31,7 +32,7 @@ async function connect() {
       timer = setTimeout(connect, 2000);
     };
     timer = setTimeout(() => again('Nem sikerült, újrapróbálom…'), 15000);
-    p.on('error', (e) => again(e.type === 'peer-unavailable' ? 'Nem találom a játékot. Olvasd be újra a kódot.' : 'Nem sikerült, újrapróbálom…'));
+    p.on('error', (e) => again(e.type === 'peer-unavailable' ? 'Nem találom a gépet. Nyitva van rajta a játék?' : 'Nem sikerült, újrapróbálom…'));
     p.on('open', () => {
       const c = p.connect(PREFIX + id, { metadata: { key }, reliable: true });
       c.on('open', () => { if (mine !== attempt) return; clearTimeout(timer); conn = c; say('Csatlakozva'); send({ b: bits }); });
@@ -43,11 +44,11 @@ async function connect() {
     });
   } catch { say('Nincs internet? Újrapróbálom…'); timer = setTimeout(connect, 3000); }
 }
-if (/^[a-z0-9]{12}$/.test(id)) connect(); else say('Hibás link. Olvasd be a kódot a játék képernyőjéről.');
+if (isCode(id)) connect(); else say('Hibás kód. Nézd meg a játék képernyőjén.');
 setInterval(() => send({ b: bits }), 1000); // életjel
 document.addEventListener('visibilitychange', async () => {
   if (document.hidden) { bits = 0; send({ b: 0 }); return; }
-  if (/^[a-z0-9]{12}$/.test(id) && !conn?.open) connect();
+  if (isCode(id) && !conn?.open) connect();
   awake();
 });
 let lock = null;
@@ -62,7 +63,8 @@ function set(mask, on) {
   send({ b: bits });
 }
 stick($('dir'), (d) => set(LEFT | RIGHT, d), { float: true, toggle: $('padStyle') });
-fullButtons(document.querySelectorAll('.fullBtn'));
+fullButtons(document.querySelectorAll('.fullBtn'), () => installHelp(id));
+$('exit').hidden = !installed; // az ikonról indítva nincs böngésző-vissza
 turnButton($('turn'));
 updateTurn();
 matchMedia('(orientation: portrait)').addEventListener('change', () => updateTurn());

@@ -36,6 +36,8 @@ Bekapcsolása: Settings → Pages → Deploy from a branch → az ág és a `/ (
 
 A „Telefon vagy kontroller csatlakoztatása” gomb QR-kódot mutat: a beolvasó telefon kontrollerré válik.
 USB-s és Bluetooth-kontroller is használható (ugrás A, trükk X, vissza a mécseshez Select).
+QR-kód helyett a kód be is írható: a telefonon a játék Kontroller menüjében az 5 jeles kód a géphez, a 4 betűs szobakód az online szobához visz. iPhone-on így lesz
+teljes képernyős a kontroller: a játékot a főképernyőre kell tenni, az ikonról indítani, és ott beírni a kódot (megjegyzi). A véletlen nagyítást a `public/view.js` fogja le.
 A telefon közvetlenül (WebRTC) küldi a gombokat, a két eszköz a PeerJS ingyenes, nyilvános szolgáltatásán át talál egymásra.
 
 ## Egymás ellen

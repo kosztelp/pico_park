@@ -101,7 +101,7 @@ canvas.qr{position:static;inset:auto;width:132px;height:132px;flex:none;border-r
 .touchKeys{display:none;color:var(--dim);font-size:16px}
 body,#touch{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 input{user-select:text;-webkit-user-select:text}
-html{overscroll-behavior:none}body{touch-action:manipulation}canvas{touch-action:none}
+html{overscroll-behavior:none;touch-action:manipulation}body{touch-action:manipulation}canvas{touch-action:none}
 @media(pointer:coarse){.keys,.kb,#second{display:none}.touchKeys{display:block}}
 @media(max-width:700px){:where(html:not(.turned)) #hud{flex-direction:column;gap:6px}:where(html:not(.turned)) #hudText{font-size:15px}:where(html:not(.turned)) #hudText strong{font-size:20px}:where(html:not(.turned)) h1{font-size:68px}:where(html:not(.turned)) .screen{padding-inline:24px}}
 @media(max-width:480px){:where(html:not(.turned)) #hudBtns{flex-wrap:wrap}:where(html:not(.turned)) #touch div{gap:7px}:where(html:not(.turned)) #touch button{width:66px}:where(html:not(.turned)) #touch button[data-a],:where(html:not(.turned)) #touch button[data-a]:not(.big){width:46px;height:54px}:where(html:not(.turned)) #touch #trick.big{width:68px}}
@@ -152,3 +152,10 @@ body.pad #touch button[data-k]{width:104px;height:104px}body.pad #touch #trick{w
 #emotes button{width:74px;height:54px;padding:0;display:grid;place-items:center;font-size:17px;font-weight:800;touch-action:none}#emotes canvas{position:static;inset:auto;width:36px;height:36px;pointer-events:none}
 #board{display:flex;flex-wrap:wrap;gap:2px 12px;font-variant-numeric:tabular-nums}#board span{display:flex;align-items:center;gap:5px}#board i{width:13px;height:14px;border-radius:5px}#board b{color:var(--ember);letter-spacing:1px;font-size:.8em}#board .out{opacity:.45;text-decoration:line-through}
 #members .face{position:static;inset:auto;width:44px;height:46px;border-radius:10px;background:#1b3a52}.picks canvas{border-radius:10px}
+.zoomed,.zoomed *{touch-action:auto!important}
+#bePad{display:none}@media(pointer:coarse){#bePad{display:flex}}#bePad h3{margin:6px 0 0;font-size:20px;font-weight:800}#ctrlCode strong,#install .code{font-size:26px;letter-spacing:.14em;color:var(--ember)}
+#install{position:fixed;inset:0;z-index:12;display:grid;place-items:center;overflow:auto;padding:12px;background:#0b1722d0;touch-action:manipulation}
+#install>div{display:grid;gap:8px;width:min(480px,100%);padding:16px 20px;background:var(--night);border:2px solid var(--line);border-radius:18px;line-height:1.3}
+#install h2{font-size:32px;letter-spacing:0}#install ol{margin:0;padding-left:22px;display:grid;gap:4px}
+@media(max-height:480px){#install>div{width:min(700px,100%);gap:5px;padding:10px 18px;font-size:16px;line-height:1.25}#install h2{font-size:24px}#install .code{font-size:20px}#install ol{gap:2px}#install button{min-height:42px;padding-block:2px}}
+.turned #install>div{gap:5px;padding:10px 18px;font-size:16px;width:min(700px,100%)}.turned #install h2{font-size:24px}

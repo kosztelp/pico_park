@@ -1,4 +1,4 @@
-import { fullButtons, mustTurn, toggleFull, turnButton, turned, updateTurn } from './view.js';
+import { fullButtons, installHelp, mustTurn, toggleFull, turnButton, turned, updateTurn } from './view.js';
 import { LEVELS, WORLDS, buildLevel } from './shared/levels.js';
 import { World, T, TICK_MS, PW, PH, LEFT, RIGHT, JUMP, SMALL } from './shared/sim.js';
 import { SOLO_LEVELS, SOLO_WORLDS, SoloWorld, TRICK } from './shared/solo.js';
@@ -9,7 +9,7 @@ import { COLORS as PALETTE, EMOTES, EMOTE_MS, KINDS, beamColor, drawBeam, drawEm
 import { editor } from './editor.js';
 import { drawQr } from './qr.js';
 import { stick } from './stick.js';
-import { controllers } from './controllers.js';
+import { controllers, isCode } from './controllers.js';
 import { guestSocket, hostSocket } from './net.js';
 
 const $ = (id) => document.getElementById(id);
@@ -53,7 +53,7 @@ const entry = (m) => ({ ...m, name: $('name').value, role, pair, look: looks[0] 
 let followed = [], picked = '', pairedBefore = 0;
 function chooseFollowed() {
   if (room.solo || room.role !== 'view') { followed = room.mine; return; }
-  const all = room.members, paired = all.filter((m) => m.pair === screenKey);
+  const all = room.members, me = room.viewers.find((v) => v.me)?.name, paired = all.filter((m) => m.pair === screenKey || (m.pad && !m.pair && m.name === me && me !== 'Névtelen')); // kóddal belépve a név köti össze
   if (paired.length > pairedBefore) picked = '';
   pairedBefore = paired.length;
   const one = all.find((m) => m.id === picked.id) || all.find((m) => m.name === picked.name) || (!paired.length && (all.find((m) => m.id === followed[0]) || all[0]));
@@ -541,7 +541,7 @@ async function keepAwake() {
 document.addEventListener('visibilitychange', keepAwake);
 
 turnButton($('turn'));
-fullButtons(document.querySelectorAll('.fullBtn'), () => toast('Ez a böngésző nem tud teljes képernyőt. Nyomd meg a Megosztás gombot (újabb iPhone-on lehet, hogy a ••• mögött van), válaszd a „Főképernyőhöz adás” pontot, és onnan indítsd a játékot.', 12000));
+fullButtons(document.querySelectorAll('.fullBtn'), () => installHelp(room && !room.solo ? room.code : ''));
 // Kattintás után ne maradjon a gombon a fókusz, különben a szóköz ugrás helyett újra megnyomná.
 $('hudBtns').addEventListener('click', (e) => { if (e.detail) document.activeElement?.blur(); });
 addEventListener('keydown', (e) => {
@@ -566,12 +566,28 @@ document.querySelectorAll('.openCtrl').forEach((b) => { b.onclick = () => {
   showControllers();
 }; });
 $('ctrlDone').onclick = () => { $('ctrl').hidden = true; if (ctrlFrom) $(ctrlFrom).hidden = false; showUI(); };
+// Telefonon, QR-kód nélkül: a gép kódja a helyi kontrollerhez, a szoba kódja az onlinehoz visz.
+$('padCode').value = store.get('pislak-gep')?.toUpperCase() || '';
+$('bePad').onsubmit = (e) => {
+  e.preventDefault();
+  const code = $('padCode').value.trim();
+  if (isCode(code.toLowerCase())) { location.href = `kontroller.html#${code.toLowerCase()}`; return; }
+  if (!/^[a-z]{4}$/i.test(code)) return toast('A kód 5 jel, vagy online szobánál 4 betű.');
+  $('ctrl').hidden = true;
+  if (room) { ctrlFrom = null; showUI(); return toast('Előbb lépj ki ebből a szobából.'); }
+  $('code').value = code.toUpperCase();
+  role = 'pad';
+  showRole();
+  openOnline();
+};
 function showControllers() {
   if ($('ctrl').hidden) return;
   const { id, state, devices } = controllers;
   $('ctrlState').textContent = { ready: devices.some((d) => d.phone) ? '' : 'Várom a telefont…', error: 'Nem sikerült elérni a párosító szolgáltatást. Van internet? Újrapróbálom.' }[state] ?? 'Kapcsolódás…';
   const base = isLocal(location.host) ? PAGES : new URL('.', location.href).href;
   $('ctrlQr').hidden = state !== 'ready' || !drawQr($('ctrlQr'), `${base}kontroller.html#${id}`);
+  $('ctrlCode').hidden = state !== 'ready';
+  $('ctrlCode').lastElementChild.textContent = id.toUpperCase();
   $('ctrlList').replaceChildren(...devices.map((d) => {
     const li = document.createElement('li'), b = document.createElement('button');
     b.type = 'button';
