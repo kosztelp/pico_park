@@ -1,6 +1,6 @@
 import { fullButtons, toggleFull } from './view.js';
 import { LEVELS, WORLDS, buildLevel } from './shared/levels.js';
-import { World, T, TICK_MS, PW, PH, LEFT, RIGHT, JUMP } from './shared/sim.js';
+import { World, T, TICK_MS, PW, PH, LEFT, RIGHT, JUMP, SMALL } from './shared/sim.js';
 import { SOLO_LEVELS, SOLO_WORLDS, SoloWorld, TRICK } from './shared/solo.js';
 import { drawQr } from './qr.js';
 import { stick } from './stick.js';
@@ -109,7 +109,9 @@ const trickHelp = () => {
 // A ✦ gomb azt írja ki, amit éppen csinál.
 function showTrick() {
   const mode = alone() && level ? level.sections[chapter]?.mode : null;
-  const label = mode === 'echo' ? (solo.world.rec ? 'Állj' : 'Felvétel') : mode === 'flip' ? 'Fordít' : '';
+  const label = mode === 'echo' ? (solo.world.rec ? 'Állj' : 'Felvétel')
+    : mode === 'zsugor' ? (solo.world.me.small ? 'Megnő' : 'Összemegy')
+      : { flip: 'Fordít', valt: 'Vált', csere: 'Csere', ido: 'Megállít' }[mode || level?.sections[chapter]?.trick] || '';
   $('trick').hidden = mode === 'twin';
   $('trick').classList.toggle('big', !!label);
   if ($('trick').lastElementChild.textContent !== label) {
@@ -154,7 +156,7 @@ function localSend(m) {
   const w = solo.world, { duo } = solo;
   if (m.t === 'input') solo.bits[m.s] = m.b;
   if (m.t === 'flare') {
-    if (!duo) { if (w.mode !== 'twin') solo.pulse = 2; } else { flares.set(m.s + 1, performance.now()); sound('flare'); }
+    if (!duo) { if (w.mode !== 'twin') solo.pulse = 2; } else { w.flare(m.s + 1); flares.set(m.s + 1, performance.now()); sound('flare'); }
   }
   if (m.t === 'respawn') w.respawn(m.s + 1);
   if (m.t === 'restart' && !w.won) startLocal(duo, solo.n, w.section, w.time);
@@ -441,6 +443,12 @@ function sound(name) {
   if (!ac || muted) return;
   if (name === 'jump') note(230, 0, 0.12, 'triangle', 0.07, 390);
   if (name === 'flip') note(300, 0, 0.2, 'triangle', 0.09, 620);
+  if (name === 'swap') { note(500, 0, 0.12, 'triangle', 0.09, 900); note(900, 0.08, 0.14, 'triangle', 0.08, 500); }
+  if (name === 'boing') note(170, 0, 0.3, 'triangle', 0.12, 620);
+  if (name === 'portal') note(700, 0, 0.35, 'sine', 0.09, 180);
+  if (name === 'small') note(420, 0, 0.18, 'triangle', 0.08, 900);
+  if (name === 'big') note(600, 0, 0.22, 'triangle', 0.09, 220);
+  if (name === 'freeze') note(1300, 0, 0.35, 'sine', 0.07, 1250);
   if (name === 'rec') note(660, 0, 0.12, 'square', 0.03);
   if (name === 'snap') note(900, 0, 0.3, 'sine', 0.1, 220);
   if (name === 'splash') note(300, 0, 0.35, 'sine', 0.14, 60);
@@ -475,6 +483,8 @@ function mix(a, b, t) {
     b: b.b.map((v, j) => [lerp(a.b[j][0], v[0], t), lerp(a.b[j][1], v[1], t), v[2], v[3]]),
     l: b.l.map((v, j) => [lerp(a.l[j][0], v[0], t), v[1], v[2]]),
     e: b.e.map((v, j) => [lerp(a.e[j][0], v[0], t), lerp(a.e[j][1], v[1], t), v[2], v[3]]),
+    mv: b.mv.map((v, j) => [lerp(a.mv[j][0], v[0], t), lerp(a.mv[j][1], v[1], t), v[2]]),
+    ch: a.ch && b.ch ? lerp(a.ch, b.ch, t) : b.ch,
     ec: b.ec?.map((v, j) => (a.ec.length === b.ec.length ? [lerp(a.ec[j][0], v[0], t), lerp(a.ec[j][1], v[1], t), v[2], v[3]] : v)),
   };
 }
@@ -502,31 +512,201 @@ function text(s, x, y, size, color = '#f3ead8') {
   g.fillText(s, x, y);
 }
 
-// Világonként más ég és dombok: Alkony, Erdő, Parázs, Délibáb, Éjfél.
-const PALETTES = [
-  { sky: ['#1b3a52', '#4b6478', '#94808a'], hills: ['#3f6074', '#2f5063', '#234252'], moss: '#5d9a86' },
-  { sky: ['#143f46', '#3d7468', '#a3b183'], hills: ['#39705f', '#28594e', '#1e463f'], moss: '#86b45f' },
-  { sky: ['#38253f', '#84455a', '#d98a5f'], hills: ['#74405a', '#59324c', '#40273f'], moss: '#c9785a' },
-  { sky: ['#1d3f63', '#8a7fae', '#f0b7a4'], hills: ['#7d76a6', '#5f5a8c', '#45436f'], moss: '#f0c987' },
-  { sky: ['#0c1430', '#25305e', '#565a93'], hills: ['#2b3766', '#202a52', '#171f3f'], moss: '#7f8fd0' },
-];
+// Világonként más ég, dombok és díszlet.
+const theme = (kind, sky, hills, moss, ground = '#17303d') => ({ kind, sky, hills, moss, ground });
+const THEMES = {
+  alkony: theme('madarak', ['#1b3a52', '#4b6478', '#94808a'], ['#3f6074', '#2f5063', '#234252'], '#5d9a86'),
+  erdo: theme('fak', ['#143f46', '#3d7468', '#a3b183'], ['#39705f', '#28594e', '#1e463f'], '#86b45f', '#15332f'),
+  parazs: theme('hamu', ['#38253f', '#84455a', '#d98a5f'], ['#74405a', '#59324c', '#40273f'], '#c9785a', '#2b1c30'),
+  delibab: theme('nap', ['#1d3f63', '#8a7fae', '#f0b7a4'], ['#7d76a6', '#5f5a8c', '#45436f'], '#f0c987', '#2c2b4c'),
+  ejfel: theme('hold', ['#0c1430', '#25305e', '#565a93'], ['#2b3766', '#202a52', '#171f3f'], '#7f8fd0', '#111831'),
+  vasar: theme('vasar', ['#2a1f4f', '#7a3f77', '#e08a72'], ['#5c3a70', '#472c5c', '#332148'], '#f2b84b', '#26183a'),
+  jeg: theme('jeg', ['#0f2747', '#2f6f8f', '#a9dbe0'], ['#7fb4c6', '#5b93ad', '#3c6f8d'], '#e6f6f7', '#1f4560'),
+  ora: theme('fogaskerek', ['#2b2420', '#6b4d35', '#c99a5b'], ['#6a5040', '#503b31', '#392a25'], '#d9a441', '#261c19'),
+  tenger: theme('tenger', ['#04202f', '#0b4a5c', '#1b8079'], ['#0f5560', '#0b434f', '#08323d'], '#46c2a0', '#062630'),
+  csillag: theme('bolygok', ['#07061a', '#1d1442', '#4a2a68'], ['#33235c', '#261a49', '#1a1236'], '#b48cf0', '#120c28'),
+  ketvilag: theme('ketvilag', ['#3a2440', '#7a4660', '#d08a70'], ['#6a4560', '#523650', '#3a2740'], '#d8c7b0', '#241a30'),
+  kert: theme('oszlopok', ['#28405a', '#7d93a0', '#e6cfa8'], ['#7f9583', '#61796d', '#475f57'], '#9fc06b', '#26393a'),
+  fu: theme('fuszalak', ['#19493f', '#69a26a', '#e4e39a'], ['#4f8a55', '#3a7048', '#29553b'], '#b7d957', '#1b3a2a'),
+};
+const COOP_THEMES = ['alkony', 'erdo', 'parazs', 'delibab', 'ejfel', 'vasar', 'jeg', 'ora', 'tenger', 'csillag'];
+const SOLO_THEMES = ['alkony', 'delibab', 'ejfel', 'parazs', 'erdo', 'ketvilag', 'kert', 'fu', 'ora', 'csillag'];
+const palette = () => THEMES[(alone() ? SOLO_THEMES[Math.floor(levelIdx / 4)] : COOP_THEMES[Math.floor(levelIdx / 6)]) || 'alkony'];
 
-const palette = () => PALETTES[Math.max(0, alone() ? [0, 3, 4, 2, 1][Math.floor(levelIdx / 4)] : Math.floor(levelIdx / 6))];
+const disc = (x, y, r, fill) => { g.fillStyle = fill; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+function gear(x, y, r, teeth, turn, fill) {
+  g.save();
+  g.translate(x, y); g.rotate(turn);
+  g.fillStyle = fill;
+  g.beginPath();
+  for (let i = 0; i < teeth * 2; i++) {
+    const a = (i / teeth) * Math.PI, q = i % 2 ? r : r * 0.84, d = Math.PI / teeth * 0.36;
+    g.lineTo(Math.cos(a - d) * q, Math.sin(a - d) * q); g.lineTo(Math.cos(a + d) * q, Math.sin(a + d) * q);
+  }
+  g.closePath();
+  g.moveTo(r * 0.3, 0); g.arc(0, 0, r * 0.3, 0, Math.PI * 2, true);
+  g.fill('evenodd');
+  g.restore();
+}
+// Ismétlődő díszlet: a kamerával lassabban mozog, mint az előtér.
+function each(step, par, vw, draw) {
+  const off = camX * par;
+  for (let i = Math.floor((off - step) / step); i * step - off < vw + step; i++) draw(i * step - off, i);
+}
+const seed = (i, m) => (((i * 7919 + 104729) % m) + m) % m;
 
-function backdrop(vw, vh, now, lit) {
+const SCENES = {
+  madarak(vw, vh, now) {
+    g.strokeStyle = '#1b3a52a0'; g.lineWidth = 2.5;
+    for (let i = 0; i < 5; i++) {
+      const x = (now * 0.02 + i * 330) % (vw + 100) - 50, y = vh * (0.2 + (i % 3) * 0.07), f = Math.sin(now / 160 + i) * 5;
+      g.beginPath(); g.moveTo(x - 10, y - f); g.quadraticCurveTo(x - 4, y - 5, x, y); g.quadraticCurveTo(x + 4, y - 5, x + 10, y - f); g.stroke();
+    }
+  },
+  fak(vw, vh) {
+    each(130, 0.35, vw, (x, i) => {
+      const h = 170 + seed(i, 120), y = vh * 0.86;
+      g.fillStyle = '#1a3f3a'; g.fillRect(x - 6, y - h * 0.5, 12, h * 0.6);
+      for (let k = 0; k < 3; k++) { g.beginPath(); g.moveTo(x - 52 + k * 12, y - h * (0.25 + k * 0.24)); g.lineTo(x, y - h * (0.62 + k * 0.24)); g.lineTo(x + 52 - k * 12, y - h * (0.25 + k * 0.24)); g.fill(); }
+    });
+  },
+  hamu(vw, vh, now) {
+    each(900, 0.12, vw, (x) => {
+      g.fillStyle = '#4b2a44'; g.beginPath(); g.moveTo(x - 230, vh * 0.75); g.lineTo(x - 45, vh * 0.33); g.lineTo(x + 45, vh * 0.33); g.lineTo(x + 250, vh * 0.75); g.fill();
+      glow(x, vh * 0.33, 130 + Math.sin(now / 400) * 12, '#ff8a4d', 0.6);
+    });
+    drops(vw, vh, now, 34, -0.03, '#ffb070', 2.5);
+  },
+  nap(vw, vh, now) {
+    disc(vw * 0.68, vh * 0.42, 74, '#ffe0b0c0');
+    g.fillStyle = '#8a7fae';
+    for (let i = 0; i < 4; i++) g.fillRect(vw * 0.68 - 90, vh * 0.42 + 12 + i * 16 + Math.sin(now / 700 + i) * 2, 180, 4 + i);
+  },
+  hold(vw, vh) { glow(vw * 0.75, vh * 0.22, 150, '#c8d0ff', 0.4); disc(vw * 0.75, vh * 0.22, 40, '#e8ebff'); disc(vw * 0.75 + 15, vh * 0.22 - 8, 34, '#1b2550'); },
+  vasar(vw, vh, now) {
+    each(760, 0.2, vw, (x, i) => {
+      const y = vh * 0.5, R = 130;
+      g.strokeStyle = '#432a5a'; g.lineWidth = 7;
+      g.beginPath(); g.moveTo(x - 70, vh * 0.86); g.lineTo(x, y); g.lineTo(x + 70, vh * 0.86); g.stroke();
+      g.lineWidth = 4; g.beginPath(); g.arc(x, y, R, 0, 7); g.stroke();
+      for (let k = 0; k < 8; k++) {
+        const a = now / 5000 + k * Math.PI / 4 + i, cx = x + Math.cos(a) * R, cy = y + Math.sin(a) * R;
+        g.beginPath(); g.moveTo(x, y); g.lineTo(cx, cy); g.stroke();
+        rr(cx - 12, cy, 24, 18, 6, ['#f2b84b', '#e0637a', '#6fc3c0'][k % 3]);
+      }
+      const t = x + 330, b = vh * 0.84; // sátor
+      for (let k = 0; k < 6; k++) { g.fillStyle = k % 2 ? '#b9476a' : '#e8c9a0'; g.beginPath(); g.moveTo(t, b - 190); g.lineTo(t - 120 + k * 40, b - 80); g.lineTo(t - 80 + k * 40, b - 80); g.fill(); g.fillRect(t - 120 + k * 40, b - 80, 40, 90); }
+    });
+    each(60, 0.4, vw, (x, i) => { const y = vh * 0.16 + Math.sin(i * 0.8) * 16; disc(x, y, 5, ['#ffd97a', '#ff9d8a', '#9fe6dc'][seed(i, 3)]); glow(x, y, 26, '#ffd97a', 0.25 + 0.15 * Math.sin(now / 300 + i * 2)); });
+  },
+  jeg(vw, vh, now) {
+    g.globalCompositeOperation = 'lighter';
+    for (let k = 0; k < 3; k++) { // sarki fény
+      g.fillStyle = ['#1f8f7030', '#2f6fb030', '#7a4fb028'][k];
+      g.beginPath(); g.moveTo(0, 0);
+      const y = (x) => vh * (0.2 + k * 0.07) + Math.sin(x / 170 + now / 1900 + k * 2) * 42;
+      for (let x = 0; x <= vw + 20; x += 20) g.lineTo(x, y(x) - 90);
+      for (let x = vw + 20; x >= 0; x -= 20) g.lineTo(x, y(x) + 50);
+      g.fill();
+    }
+    g.globalCompositeOperation = 'source-over';
+    each(240, 0.3, vw, (x, i) => { g.fillStyle = '#cfeef260'; const h = 90 + seed(i, 110); g.beginPath(); g.moveTo(x - 40, vh * 0.86); g.lineTo(x - 8, vh * 0.86 - h); g.lineTo(x + 12, vh * 0.86 - h * 0.7); g.lineTo(x + 44, vh * 0.86); g.fill(); });
+    drops(vw, vh, now, 60, 0.045, '#ffffff', 3);
+  },
+  fogaskerek(vw, vh, now) {
+    each(420, 0.18, vw, (x, i) => {
+      const d = i % 2 ? 1 : -1;
+      gear(x, vh * 0.42, 120 + seed(i, 40), 16, now / 4000 * d, '#59402f90');
+      gear(x + 185, vh * 0.6, 74, 11, -now / 2600 * d + 0.2, '#8a643f80');
+      gear(x + 90, vh * 0.2, 48, 9, now / 1700 * d, '#a87c4a70');
+    });
+  },
+  tenger(vw, vh, now) {
+    for (let k = 0; k < 6; k++) { // fénypászmák
+      const x = (k * 260 - camX * 0.1 + Math.sin(now / 2500 + k) * 30) % (vw + 300);
+      g.fillStyle = '#9fffe80d'; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 70, 0); g.lineTo(x - 90, vh); g.lineTo(x - 230, vh); g.fill();
+    }
+    each(170, 0.35, vw, (x, i) => { // hínár
+      g.strokeStyle = i % 2 ? '#1c7a66' : '#2a8f5f'; g.lineWidth = 11; g.lineCap = 'round';
+      const h = 110 + seed(i, 150), y = vh * 0.88;
+      g.beginPath(); g.moveTo(x, y);
+      for (let t = 1; t <= 6; t++) g.lineTo(x + Math.sin(t * 0.9 + now / 900 + i) * t * 4, y - (h * t) / 6);
+      g.stroke(); g.lineCap = 'butt';
+    });
+    for (let i = 0; i < 6; i++) { // halak
+      const d = i % 2 ? 1 : -1, span = vw + 160, x = (((now * 0.03 * d * (1 + i * 0.1) + i * 311 - camX * 0.2) % span) + span) % span - 80, y = vh * (0.25 + i * 0.08);
+      g.fillStyle = ['#f2a65a', '#7fd6c2', '#e0637a'][i % 3] + 'a0';
+      g.beginPath(); g.ellipse(x, y, 16, 8, 0, 0, 7); g.moveTo(x - d * 13, y); g.lineTo(x - d * 26, y - 8); g.lineTo(x - d * 26, y + 8); g.fill();
+    }
+    drops(vw, vh, now, 26, -0.05, '#c8fff080', 5);
+  },
+  bolygok(vw, vh, now) {
+    each(980, 0.06, vw, (x, i) => {
+      disc(x, vh * 0.26, 66, '#d9826b'); g.fillStyle = '#b8604f'; g.fillRect(x - 60, vh * 0.26 - 8, 120, 10);
+      g.strokeStyle = '#f0c987b0'; g.lineWidth = 7; g.beginPath(); g.ellipse(x, vh * 0.26, 112, 22, -0.3, 0, 7); g.stroke();
+      disc(x + 460, vh * 0.42, 34, '#6fb6c9'); disc(x + 470, vh * 0.42 - 8, 9, '#4f92a8'); disc(x + 446, vh * 0.42 + 9, 6, '#4f92a8');
+      disc(x + 700, vh * 0.16, 18, i % 2 ? '#c9a3f0' : '#a3f0c9');
+    });
+    const t = (now / 4200) % 1; // hullócsillag
+    g.strokeStyle = `rgba(255,255,255,${Math.max(0, 0.8 - t * 3)})`; g.lineWidth = 2;
+    const x = vw * ((Math.floor(now / 4200) * 0.37) % 1) + t * 500;
+    g.beginPath(); g.moveTo(x, vh * 0.08 + t * 200); g.lineTo(x - 60, vh * 0.08 + t * 200 - 24); g.stroke();
+  },
+  ketvilag(vw, vh, now, s) {
+    g.fillStyle = s?.ph ? '#3a6fd038' : '#d0503a30'; g.fillRect(0, 0, vw, vh);
+    each(420, 0.15, vw, (x, i) => {
+      const c = s?.ph ? '#6fa0f0' : '#f0906f', y = vh * 0.36 + Math.sin(now / 1500 + i) * 14;
+      g.strokeStyle = `${c}70`; g.lineWidth = 6;
+      g.beginPath(); g.moveTo(x, y - 90); g.lineTo(x + 60, y); g.lineTo(x, y + 90); g.lineTo(x - 60, y); g.closePath(); g.stroke();
+      g.fillStyle = `${c}30`; g.beginPath(); g.moveTo(x + 200, y - 40); g.lineTo(x + 230, y + 10); g.lineTo(x + 200, y + 60); g.lineTo(x + 170, y + 10); g.fill();
+    });
+  },
+  oszlopok(vw, vh) {
+    each(260, 0.3, vw, (x, i) => {
+      const h = 150 + seed(i, 130), y = vh * 0.87, broken = seed(i, 3) === 0;
+      g.fillStyle = '#d9d2bf70'; g.fillRect(x - 18, y - h, 36, h);
+      g.fillStyle = '#b5ad9870'; for (const d of [-9, 0, 9]) g.fillRect(x + d - 1.5, y - h, 3, h);
+      g.fillStyle = '#e8e2d070'; g.fillRect(x - 26, y - 12, 52, 12); if (!broken) g.fillRect(x - 28, y - h - 14, 56, 14);
+    });
+  },
+  fuszalak(vw, vh, now) {
+    each(95, 0.4, vw, (x, i) => { // egy porszemnek a fű is erdő
+      const h = 260 + seed(i, 260), sway = Math.sin(now / 1300 + i) * 14, y = vh * 0.95;
+      g.fillStyle = ['#2f6a40a0', '#3f7f48a0', '#26593aa0'][seed(i, 3)];
+      g.beginPath(); g.moveTo(x - 15, y); g.quadraticCurveTo(x - 4, y - h * 0.6, x + 34 + sway, y - h); g.quadraticCurveTo(x + 16, y - h * 0.5, x + 15, y); g.fill();
+      if (seed(i, 4) === 0) { g.fillStyle = '#e8d8c0b0'; g.fillRect(x + 40, y - 170, 22, 170); g.fillStyle = '#d0604fc0'; g.beginPath(); g.ellipse(x + 51, y - 170, 62, 40, 0, Math.PI, 0); g.fill(); }
+    });
+    drops(vw, vh, now, 18, 0.012, '#fff6c0', 3);
+  },
+};
+// Hulló hó, felszálló hamu, buborék.
+function drops(vw, vh, now, n, speed, color, size) {
+  g.fillStyle = color;
+  for (let i = 0; i < n; i++) {
+    const y = (((now * speed * (0.6 + (i % 5) * 0.2) + i * 173) % vh) + vh) % vh, x = (((i * 211.7 + Math.sin(now / 900 + i) * 22 - camX * 0.25) % vw) + vw) % vw;
+    g.globalAlpha = 0.35 + (i % 4) * 0.15;
+    g.beginPath(); g.arc(x, y, size * (0.5 + (i % 3) * 0.3), 0, 7); g.fill();
+  }
+  g.globalAlpha = 1;
+}
+
+function backdrop(vw, vh, now, lit, s) {
   const pal = palette();
   const sky = g.createLinearGradient(0, 0, 0, vh);
   sky.addColorStop(0, pal.sky[0]);
-  sky.addColorStop(0.6, lit ? '#8a6d78' : pal.sky[1]);
-  sky.addColorStop(1, lit ? '#e8a27c' : pal.sky[2]);
+  sky.addColorStop(0.6, pal.sky[1]);
+  sky.addColorStop(1, pal.sky[2]);
   g.fillStyle = sky;
   g.fillRect(0, 0, vw, vh);
-  g.fillStyle = '#f3ead8';
-  for (let i = 0; i < 46; i++) { // csillagok
-    g.globalAlpha = 0.35 + 0.3 * Math.sin(now / 900 + i * 2.4);
-    g.fillRect((i * 397.3) % vw, (i * 131.7) % (vh * 0.5), 2, 2);
+  if (lit) { g.fillStyle = '#ffb07a30'; g.fillRect(0, 0, vw, vh); }
+  if (!['tenger', 'fuszalak', 'fogaskerek'].includes(pal.kind)) {
+    g.fillStyle = '#f3ead8';
+    for (let i = 0; i < 46; i++) { // csillagok
+      g.globalAlpha = 0.35 + 0.3 * Math.sin(now / 900 + i * 2.4);
+      g.fillRect((i * 397.3) % vw, (i * 131.7) % (vh * 0.5), 2, 2);
+    }
+    g.globalAlpha = 1;
   }
-  g.globalAlpha = 1;
   [[pal.hills[0], 0.62, 70, 0.0052, 0.15], [pal.hills[1], 0.73, 52, 0.0083, 0.3], [pal.hills[2], 0.84, 34, 0.0131, 0.5]].forEach(([c, y, amp, f, par], k) => {
     g.fillStyle = c;
     g.beginPath();
@@ -537,6 +717,7 @@ function backdrop(vw, vh, now, lit) {
     }
     g.lineTo(vw, vh);
     g.fill();
+    if (k === 1) SCENES[pal.kind](vw, vh, now, s);
   });
 }
 
@@ -578,8 +759,25 @@ function drawBrazier(x, y, embers, lit, now) {
   });
 }
 
+// A két csapat jele: kör és háromszög (a színes köveken és függönyökön is ez van).
+let marks = false;
+const TEAM = ['#ffd166', '#7ad7f0'];
+function badge(x, y, r, team, color = '#14283a') {
+  g.fillStyle = color; g.strokeStyle = '#14283a'; g.lineWidth = 2;
+  g.beginPath();
+  if (team) { g.moveTo(x, y - r); g.lineTo(x + r, y + r * 0.8); g.lineTo(x - r, y + r * 0.8); g.closePath(); } else g.arc(x, y, r * 0.9, 0, 7);
+  g.stroke(); g.fill();
+}
+
 function drawPlayer(p, member, now, mine) {
-  const [id, x, y, face, ground, run, up] = p, c = COLORS[member?.color ?? 0], cx = x + PW / 2;
+  if (p[7]) { // összement: ugyanaz a rajz kicsiben
+    g.save(); g.translate(p[1], p[2]); g.scale(SMALL, SMALL);
+    const small = [...p]; small[1] = small[2] = 0; small[7] = 0;
+    drawPlayer(small, member, now, mine);
+    g.restore();
+    return;
+  }
+  const [id, x, y, face, ground, run, up, , team] = p, c = COLORS[member?.color ?? 0], cx = x + PW / 2;
   const age = now - (flares.get(id) ?? -1e9), fl = age < 700 ? 1 - age / 700 : 0;
   glow(cx, y + 16, 88 + fl * 130, c, 0.3 + fl * 0.5);
   if (up) { g.save(); g.translate(0, 2 * y + PH); g.scale(1, -1); }
@@ -594,6 +792,7 @@ function drawPlayer(p, member, now, mine) {
   g.fillStyle = '#1b2a38';
   for (const d of [-5, 5]) g.fillRect(cx + d + face * 4 - 1.5, y + (blink ? 19 : 16), 3.5, blink ? 1.5 : 7);
   if (up) g.restore();
+  if (marks) badge(cx, y - (member?.name ? 32 : 12), 7, team, '#fff');
   if (member?.name) text(member.name, cx, y - 9, mine ? 15 : 13, mine ? '#fff' : '#d5dfda');
 }
 
@@ -676,10 +875,10 @@ function drawWorld(s, now, vw, vh) {
 // Egyetlen nézet kirajzolása a camX kamerával.
 function drawView(s, now, vw, vh) {
   const L = level, worldW = L.w * T;
-  backdrop(vw, vh, now, s.bc[0]);
+  backdrop(vw, vh, now, s.bc[0], s);
   g.save();
   g.translate(-camX, -camY);
-  g.fillStyle = '#17303d';
+  g.fillStyle = palette().ground;
   g.fillRect(-1000, camY, 1000, vh);
   g.fillRect(worldW, camY, 1000, vh);
   const seen = (x, w) => (x + w) * T > camX - 80 && x * T < camX + vw + 80;
@@ -692,6 +891,9 @@ function drawView(s, now, vw, vh) {
     if (i === s.c && lit && !s.w) text(`${s.bc[1]}/${alone() ? 1 : s.p.length}`, x + 2 * T, y - (last ? 234 : 92), 22, '#ffe3a1');
   });
 
+  const here = L.sections[s.c];
+  marks = L.stones.some(([x]) => x > here.x && x < here.beacon) || L.curtains.some(([x]) => x > here.x && x < here.beacon);
+  drawExtras(s, now, vw, vh, seen);
   L.lights.forEach(([x, y, w], i) => {
     if (!seen(x, w)) return;
     if (s.lt[i] === '1') { rr(x * T, y * T, w * T, 9, 3, '#ffe3a1'); glow(x * T + w * T / 2, y * T + 4, 60, '#ffc25c', 0.3); } else {
@@ -756,6 +958,7 @@ function drawView(s, now, vw, vh) {
     if (need) text(`${load}/${need}`, (l.x + l.w / 2) * T, y + 24, 19, load >= need ? '#ffe3a1' : '#f3ead8');
   });
   s.b.forEach(([x, y, n, need], i) => {
+    if (L.blocks[i].statue) { drawStatue(x, y, s.tg === i, now); return; }
     const w = L.blocks[i].w * T, h = L.blocks[i].h * T;
     rr(x, y, w, h, 6, '#a9714b');
     g.strokeStyle = '#6f4631'; g.lineWidth = 4; g.strokeRect(x + 7, y + 7, w - 14, h - 14);
@@ -765,10 +968,11 @@ function drawView(s, now, vw, vh) {
   for (const [x, y, w, h] of L.solids) {
     if (!seen(x, w)) continue;
     const bottom = y + h >= 22 ? Math.max(h * T, camY + vh - y * T) : h * T;
-    g.fillStyle = '#17303d'; g.fillRect(x * T, y ? y * T : Math.min(0, camY), w * T, y ? bottom : bottom - Math.min(0, camY));
+    g.fillStyle = palette().ground; g.fillRect(x * T, y ? y * T : Math.min(0, camY), w * T, y ? bottom : bottom - Math.min(0, camY));
     if (y === 0 && w > 1) { g.fillStyle = moss; g.fillRect(x * T, h * T - 6, w * T, 6); } // plafon
     if (y > 0) { g.fillStyle = moss; g.fillRect(x * T, y * T, w * T, 6); }
   }
+  drawTops(now, seen);
   // Feliratok a talajon, ezért a talaj után rajzoljuk őket.
   L.plates.forEach((p, i) => {
     if (p.need > 1 && s.pl[i] !== '1' && seen(p.x, p.w)) text(`${p.need} fő`, (p.x + p.w / 2) * T, p.y * T + 28, 17);
@@ -792,9 +996,9 @@ function drawView(s, now, vw, vh) {
       if (q.secret) { g.fillStyle = k < done ? '#ffc25c' : '#f3ead850'; g.beginPath(); g.arc(x0 + k * 34, q.y * T - 4, 8, 0, 7); g.fill(); } else text(String(v + 1), x0 + k * 34, q.y * T + 5, 26, k < done ? '#ffc25c' : k === done ? '#ffffff' : '#9fb4b8');
     });
   });
-  L.thorns.forEach(([x, y, w, h]) => {
+  L.thorns.forEach(([x, y, w, h, dir]) => {
     if (!seen(x, w)) return;
-    const root = y + h >= 19 ? y + h : y, tip = root === y ? y + h : y; // a talajból vagy a plafonból nő
+    const root = dir ? (dir > 0 ? y + h : y) : y + h >= 19 ? y + h : y, tip = root === y ? y + h : y; // a talajból vagy a plafonból nő
     g.fillStyle = '#e0637a';
     for (let i = 0; i < w * 2; i++) {
       const a = (x + i / 2) * T;
@@ -829,7 +1033,156 @@ function drawView(s, now, vw, vh) {
     for (let k = 0; k <= w * T; k += 8) g.lineTo(x * T + k, y * T + Math.sin(k / 22 + now / 420) * 3);
     g.lineTo((x + w) * T, Math.max(camY + vh, (y + h) * T)); g.fill();
   }
+  L.saws.forEach((o, i) => {
+    const [x, y, frozen] = s.mv[L.movers.length + i];
+    if (!seen(x / T - 2, 4)) return;
+    if (o.dy && !o.dx) { g.fillStyle = '#0b172250'; g.fillRect(x - 2, o.y * T, 4, o.dy * T); }
+    if (o.dx && !o.dy) { g.fillStyle = '#0b172250'; g.fillRect(o.x * T, y - 2, o.dx * T, 4); }
+    gear(x, y, o.r * T, 12, frozen ? 0 : now / 90, frozen ? '#9fd8f0' : '#d8dde0');
+    disc(x, y, o.r * T * 0.32, frozen ? '#5fa9d0' : '#8a4b4b');
+    if (frozen) glow(x, y, o.r * T * 1.8, '#9fd8f0', 0.4);
+  });
+  if (s.ch) { // az üldöző sötétség
+    const gr = g.createLinearGradient(s.ch - 260, 0, s.ch + 30, 0);
+    gr.addColorStop(0, '#05030c'); gr.addColorStop(0.8, '#05030ce8'); gr.addColorStop(1, '#05030c00');
+    g.fillStyle = '#05030c'; g.fillRect(camX - 10, camY, Math.max(0, s.ch - 259 - camX + 10), vh);
+    g.fillStyle = gr; g.fillRect(s.ch - 260, camY, 290, vh);
+    for (let k = 0; k < 7; k++) {
+      const y = 60 + k * 90 + Math.sin(now / 500 + k) * 16, x = s.ch - 26 + Math.sin(now / 260 + k * 2) * 14;
+      if (Math.sin(now / 700 + k * 3) > -0.7) { disc(x, y, 5, '#ff5a6a'); disc(x + 16, y, 5, '#ff5a6a'); }
+    }
+  }
   g.restore();
+  if (here.dark && !s.w) drawDark(s, now, vw, vh, L);
+}
+
+// Sötét fejezet: csak a lámpások, a parazsak és a mécsesek környéke látszik.
+let veil = null;
+function drawDark(s, now, vw, vh, L) {
+  const k = 0.5, W = Math.ceil(vw * k), H = Math.ceil(vh * k);
+  veil ??= document.createElement('canvas');
+  if (veil.width !== W || veil.height !== H) { veil.width = W; veil.height = H; }
+  const v = veil.getContext('2d');
+  v.globalCompositeOperation = 'source-over';
+  v.clearRect(0, 0, W, H);
+  v.fillStyle = '#04060ef4'; v.fillRect(0, 0, W, H);
+  v.globalCompositeOperation = 'destination-out';
+  const hole = (x, y, r) => {
+    const px = (x - camX) * k, py = (y - camY) * k, gr = v.createRadialGradient(px, py, 0, px, py, r * k);
+    gr.addColorStop(0, '#000'); gr.addColorStop(0.55, '#000c'); gr.addColorStop(1, '#0000');
+    v.fillStyle = gr; v.fillRect(px - r * k, py - r * k, r * 2 * k, r * 2 * k);
+  };
+  for (const p of s.p) {
+    const age = now - (flares.get(p[0]) ?? -1e9);
+    hole(p[1] + 13, p[2] + 15, 165 + (age < 1800 ? 330 * (1 - age / 1800) : 0));
+  }
+  s.ec?.forEach((e) => hole(e[0] + 13, e[1] + 15, 90));
+  s.e.forEach((e) => { if (!e[2]) hole(e[0], e[1], 70); });
+  L.sections.forEach((q, i) => { if (i < s.c || (i === s.c && s.bc[0])) hole((q.beacon + 2) * T, 17 * T, 190); });
+  g.drawImage(veil, 0, 0, vw, vh);
+}
+
+function drawStatue(x, y, chosen, now) {
+  if (chosen) {
+    glow(x + 13, y + 15, 60, '#c8f7dc', 0.5);
+    g.strokeStyle = '#c8f7dc'; g.lineWidth = 3; g.setLineDash([7, 6]); g.lineDashOffset = -now / 40;
+    g.beginPath(); g.arc(x + 13, y + 15, 27, 0, 7); g.stroke(); g.setLineDash([]); g.lineDashOffset = 0;
+  }
+  rr(x, y + 6, PW, PH - 6, 7, '#b9b4a6'); rr(x + 3, y + 9, PW - 6, 6, 4, '#dcd7c8');
+  g.fillStyle = '#8b8678'; g.beginPath(); g.moveTo(x + 1, y + 8); g.lineTo(x + 7, y); g.lineTo(x + PW - 7, y); g.lineTo(x + PW - 1, y + 8); g.fill();
+  g.fillStyle = '#6d695e'; g.fillRect(x + 7, y + 18, 4, 3); g.fillRect(x + 15, y + 18, 4, 3);
+}
+
+// Az újabb pályaelemek a talaj alatt-mögött.
+function drawExtras(s, now, vw, vh, seen) {
+  const L = level;
+  L.fans.forEach(([x, y, w, h]) => {
+    if (!seen(x, w)) return;
+    g.strokeStyle = '#d8fff0'; g.lineWidth = 2;
+    for (let i = 0; i < w * 5; i++) {
+      const px = x * T + 5 + ((i * 53) % (w * T - 10)), len = 26, span = h * T, py = (y + h) * T - ((now * 0.16 + i * 97) % span);
+      g.globalAlpha = 0.25 + (i % 3) * 0.12;
+      g.beginPath(); g.moveTo(px, py); g.lineTo(px, Math.max(y * T, py - len)); g.stroke();
+    }
+    g.globalAlpha = 1;
+  });
+  L.flips.forEach(([x, y, w, h, c]) => {
+    if (!seen(x, w)) return;
+    const color = c ? '#5b9bf0' : '#f0705b';
+    if (s.ph === c) {
+      rr(x * T, y * T, w * T, h * T, 5, color);
+      g.fillStyle = '#ffffff50'; g.fillRect(x * T + 4, y * T + 3, w * T - 8, 4);
+    } else {
+      g.fillStyle = `${color}22`; g.fillRect(x * T, y * T, w * T, h * T);
+      g.strokeStyle = `${color}b0`; g.lineWidth = 2; g.setLineDash([6, 6]); g.strokeRect(x * T + 2, y * T + 2, w * T - 4, h * T - 4); g.setLineDash([]);
+    }
+  });
+  L.stones.forEach(([x, y, w, team]) => { if (seen(x, w)) { rr(x * T, y * T, w * T, 14, 6, TEAM[team]); badge((x + w / 2) * T, y * T + 7, 5, team); } });
+  L.curtains.forEach(([x, y, w, h, team]) => {
+    if (!seen(x, w)) return;
+    const top = Math.max(y * T, camY);
+    g.fillStyle = `${TEAM[team]}55`;
+    for (let k = 0; k < w * 4; k++) { const px = x * T + k * 8 + Math.sin(now / 600 + k) * 2; g.fillRect(px, top, 6, (y + h) * T - top); }
+    for (let py = (y + h) * T - 24; py > top; py -= 70) badge((x + w / 2) * T, py, 9, team, TEAM[team]);
+  });
+  L.webs.forEach(([x, y, w]) => {
+    if (!seen(x, w)) return;
+    g.strokeStyle = '#f0f4ffd0'; g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(x * T, y * T + 1); g.lineTo((x + w) * T, y * T + 1);
+    for (let k = 0; k < w * 2; k++) { const a = (x + k / 2) * T; g.moveTo(a, y * T); g.quadraticCurveTo(a + 8, y * T + 12, a + 16, y * T); g.moveTo(a + 8, y * T); g.lineTo(a + 8, y * T + 9); }
+    g.stroke();
+  });
+  L.seesaws.forEach(([x, y, w], i) => {
+    if (!seen(x, w)) return;
+    const c = (x + w / 2) * T, a = s.ss[i] * 0.09;
+    g.fillStyle = '#8a5a7a'; g.beginPath(); g.moveTo(c, y * T - 14); g.lineTo(c - 20, y * T); g.lineTo(c + 20, y * T); g.fill();
+    g.save(); g.translate(c, y * T - 12); g.rotate(a);
+    rr(-w * T / 2, -4, w * T, 8, 4, '#c98f5a');
+    rr(-w * T / 2, -7, 2 * T, 6, 3, '#f2b84b'); rr(w * T / 2 - 2 * T, -7, 2 * T, 6, 3, '#f2b84b');
+    g.restore();
+  });
+  L.portals.forEach((o, i) => {
+    if (!seen(o.x, 1)) return;
+    const open = s.po[i] === '1', cx = (o.x + 0.5) * T, cy = (o.y + 1) * T;
+    const known = open ? flareAt(s, cx, cy, now) : 0;
+    g.save(); g.translate(cx, cy); g.scale(0.55, 1); g.rotate(now / 700);
+    g.lineWidth = 5; g.globalAlpha = open ? 1 : 0.3;
+    for (let k = 0; k < 3; k++) { g.strokeStyle = ['#7af0e0', '#5b8ff0', '#b48cf0'][k]; g.beginPath(); g.arc(0, 0, 32 - k * 9, k * 2, k * 2 + 4.6); g.stroke(); }
+    g.restore(); g.globalAlpha = 1;
+    if (open) glow(cx, cy, 70, '#7af0e0', 0.3);
+    if (known && L.portals.length > 1 && o.good !== undefined && !o.on) { g.globalAlpha = known; text(o.good ? '✓' : '✗', cx, o.y * T - 10, 30, o.good ? '#8ff0a0' : '#ff8a8a'); g.globalAlpha = 1; }
+  });
+  L.lifts.forEach((l, i) => { // a mérleg kötelei
+    if (l.pan === undefined || !seen(l.x, l.w)) return;
+    const c = (l.x + l.w / 2) * T;
+    g.strokeStyle = '#e8d8b0'; g.lineWidth = 3; g.beginPath(); g.moveTo(c, 7 * T); g.lineTo(c, s.l[i][0]); g.stroke();
+    const o = L.lifts.find((q) => q !== l && q.pan === l.pan && Math.abs(q.x - l.x) < 12);
+    if (o && o.x > l.x) { g.beginPath(); g.moveTo(c, 7 * T); g.lineTo((o.x + o.w / 2) * T, 7 * T); g.stroke(); gear(c, 7 * T, 16, 8, s.l[i][0] / 20, '#c99a4a'); gear((o.x + o.w / 2) * T, 7 * T, 16, 8, -s.l[i][0] / 20, '#c99a4a'); }
+  });
+  L.movers.forEach((m, i) => {
+    const [x, y, frozen] = s.mv[i];
+    if (!seen(x / T, m.w)) return;
+    rr(x, y, m.w * T, T / 2, 6, frozen ? '#8fcbe6' : '#c9954f');
+    g.fillStyle = frozen ? '#d8f4ff' : '#f0c987'; g.fillRect(x + 5, y, m.w * T - 10, 4);
+    gear(x + m.w * T / 2, y + T / 2, 11, 8, frozen ? 0 : now / 500, frozen ? '#5fa9d0' : '#7a5530');
+    if (frozen) glow(x + m.w * T / 2, y + 8, 80, '#9fd8f0', 0.4);
+  });
+}
+// Ami a talaj tetejére kerül: jég, futószalag, trambulin.
+function drawTops(now, seen) {
+  const L = level;
+  L.ice.forEach(([x, y, w]) => { if (seen(x, w)) { rr(x * T, y * T, w * T, 11, 3, '#c8f0fa'); g.fillStyle = '#ffffffb0'; for (let k = 0; k < w; k++) g.fillRect((x + k) * T + 6, y * T + 3, 12, 2); } });
+  L.belts.forEach(([x, y, w, v]) => {
+    if (!seen(x, w)) return;
+    rr(x * T, y * T, w * T, 13, 5, '#4a4a55');
+    g.fillStyle = '#f0c987';
+    for (let k = 0; k < w; k++) { const px = x * T + ((((k * T + now * v * 0.06) % (w * T)) + w * T) % (w * T)), d = Math.sign(v) * 6; g.beginPath(); g.moveTo(px + d, y * T + 6); g.lineTo(px - d, y * T + 2); g.lineTo(px - d, y * T + 10); g.fill(); }
+  });
+  L.pads.forEach((p) => {
+    if (!seen(p.x, p.w)) return;
+    rr(p.x * T, p.y * T - 3, p.w * T, 9, 5, '#e0637a');
+    g.fillStyle = '#ffd9a0'; for (let k = 0; k < p.w * 2; k += 2) g.fillRect((p.x + k / 2) * T + 3, p.y * T - 2, 11, 6);
+  });
 }
 
 // A főképernyő háttere: alvó torony és néhány lámpás.
@@ -837,7 +1190,7 @@ function drawTitle(now, vw, vh) {
   camX = 0;
   backdrop(vw, vh, now, 0);
   const gy = vh - 96, x0 = Math.max(vw * 0.66, 420);
-  g.fillStyle = '#17303d'; g.fillRect(0, gy, vw, 96);
+  g.fillStyle = palette().ground; g.fillRect(0, gy, vw, 96);
   g.fillStyle = '#5d9a86'; g.fillRect(0, gy, vw, 6);
   drawBeacon(x0 + 170, gy, [[], []], 0, now);
   const n = room ? room.members.length : 4;

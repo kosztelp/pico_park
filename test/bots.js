@@ -1,4 +1,5 @@
 // Robotjátékosok: minden fejezettípushoz tudnak egy megoldást, csak gombnyomásokkal.
+import { split } from '../public/shared/levels.js';
 import { World, T, PW, PH, LEFT, RIGHT, JUMP } from '../public/shared/sim.js';
 
 const G = 19;
@@ -19,7 +20,7 @@ export function* go(w, p, x, { tol = 6 } = {}) {
     stuck = bits && Math.abs(p.x - last) < 0.2 ? stuck + 1 : 0;
     last = p.x;
     const probe = cx(p) + dir * 4;
-    const under = [...w.solids, ...w.blocks, ...w.lifts, ...w.thin.filter((l) => l.lit), ...w.players.filter((q) => q !== p)]
+    const under = [...w.solids, ...w.blocks, ...w.lifts.filter((l) => l.y < 20.5 * T), ...w.thin.filter((l) => l.lit && w.holds(l, p)), ...w.flips.filter((l) => l.c === w.phase), ...w.players.filter((q) => q !== p)]
       .some((s) => probe > s.x - 2 && probe < s.x + s.w + 2 && s.y >= p.y + PH - 2);
     if (p.support && !hold && (stuck > 6 + i * 9 || (dir && !under))) hold = 24;
     if (hold > 1) bits |= JUMP;
@@ -295,7 +296,202 @@ const scripts = {
       }
     }
   },
+  * libikoka({ w, X, team }, m = 1, h = 6) {
+    for (let j = 0; j < m; j++) {
+      const x = X + 17 * j, t = team(), up = t[0], hopper = t[1];
+      yield* go(w, up, x + 14);
+      yield* spread(w, t.slice(1), x + 7.6);
+      while (up.support) {
+        yield* go(w, hopper, x + 7.6);
+        yield* wait(8);
+        hopper.input = JUMP | RIGHT; yield;
+        while (!hopper.support) { hopper.input = JUMP | (cx(hopper) < (x + 9.8) * T ? RIGHT : 0); yield; }
+        hopper.input = 0; yield;
+      }
+      while (up.y + PH > (G - h) * T - 2) yield;
+      yield* go(w, up, x + 18.8);
+      yield* go(w, up, x + 23.6);
+      yield* all(t.slice(1).map((p, i) => go(w, p, x + 22.6 - i * 0.9, { tol: 14 })));
+    }
+  },
+  * merleg({ w, X, team, lift }, h = 5) {
+    const t = team(), up = t[0], heavy = t.slice(1, 3);
+    yield* go(w, up, X + 13);
+    yield* spread(w, t.slice(1), X + 6);
+    while (lift().y > lift().from) yield;
+    yield* go(w, up, X + 15.5);
+    yield* all(heavy.map((p, i) => go(w, p, X + 11.2 - i)));
+    while (up.y + PH > (G - h) * T + 1) yield;
+    yield* go(w, up, X + 19.7);
+    yield* go(w, up, X + 25);
+    yield* wait(150);
+    for (const [i, p] of t.slice(1).entries()) { yield* go(w, p, X + 13); yield* wait(150); yield* go(w, p, X + 24 - i * 0.9, { tol: 14 }); yield* wait(100); }
+  },
+  * trambulin({ w, X, team, end }, m = 3, gap = 4) {
+    for (const [i, p] of team().entries()) {
+      let k = 0;
+      while (cx(p) < (end - 7.8) * T || !p.support) {
+        const goal = k < m ? X + 12.7 + k * (3 + gap) : end - 6;
+        if (p.support && cx(p) < (X + 8) * T) { // elrugaszkodás
+          k = 0;
+          if (i || cx(p) < (X + 5) * T) yield* go(w, p, X + 6.4); yield* wait(5);
+          p.input = RIGHT; while (cx(p) < (X + 7.8) * T) yield;
+        }
+        const d = goal * T - cx(p) - p.vx * 3, low = p.vy > 0;
+        p.input = JUMP | (k === m && p.y + PH > (G - 4) * T && cx(p) > (end - 9) * T ? 0 : Math.abs(d) < 5 ? 0 : d > 0 ? RIGHT : LEFT);
+        const before = p.vy;
+        yield;
+        if (low && before > 0 && p.vy < -8) k++;
+      }
+      yield* go(w, p, end + 5 - i * 0.9, { tol: 14 });
+    }
+  },
+  * jeg({ w, X, team, end }, m, pw = 5, gap = 3) {
+    yield* dashAll(w, team(), X, [8, ...Array.from({ length: m }, (_, i) => 8 + gap + i * (pw + gap) + pw)], end);
+  },
+  * szalag({ w, X, team, end }, m) {
+    yield* dashAll(w, team(), X, [8, ...Array.from({ length: m }, (_, i) => 17 + 9 * i)], end);
+  },
+  * futas({ w, X, team, end }, m, k = 0) {
+    const kind = (i) => [0, 1, 0, 2, 1, 2, 0][(i + k) % 7];
+    const edges = Array.from({ length: m }, (_, i) => 11 + 6 * i - [0, 1.2, 0.6][kind(i)]);
+    yield* all(team().map((p, i) => dash(w, p, X, edges, end + 4 - i)));
+  },
+  * szinhid({ w, X, team, end, embers }, m, gap = 2) {
+    for (const [i, p] of team().entries()) {
+      const xs = Array.from({ length: m }, (_, j) => X + 9 + gap + j * (2 + gap));
+      yield* hop(w, [p], p.team ? [X + 7.4, ...xs] : xs, end - i * 0.9);
+    }
+    if (!embers()[0].done && embers()[0].by === null) throw new Error('a parázs kimaradt');
+  },
+  * fuggony({ w, X, team }) {
+    const low = team().filter((p) => !p.team), high = team().filter((p) => p.team);
+    for (const [i, p] of low.entries()) yield* go(w, p, X + 17.2 - i * 0.9, { tol: 14 });
+    for (const [i, p] of high.entries()) {
+      yield* go(w, p, X + 10.2, { tol: 10 });
+      while (cx(p) < (X + 13.6) * T || !p.support) {
+        if (p.support && p.y > 17 * T) yield* go(w, p, X + 10.2, { tol: 10 });
+        p.input = RIGHT | JUMP; yield;
+      }
+      yield* go(w, p, X + 25 - i * 0.9);
+    }
+    yield* all(low.map((p, i) => go(w, p, X + 25 - i * 0.9, { tol: 14 })));
+    yield* all(low.map((p, i) => go(w, p, X + 31.6 - i * 0.9, { tol: 14 })));
+  },
+  * pallok({ w, X, team, end }, m, gap = 2) {
+    yield* ferry(w, team(), X, end, 60);
+  },
+  * komp({ w, X, team, end }) { yield* ferry(w, team(), X, end, 60); },
+  * furesz({ w, X, team, end }, m) {
+    const saws = w.saws.filter((s) => s.x > X * T && s.x < end * T);
+    for (const [i, p] of team().entries()) {
+      for (const s of saws) {
+        yield* go(w, p, s.x / T - 2);
+        let old = s.y; yield;
+        while (!(s.y < old && s.y < 16.6 * T && s.y > 12 * T)) { old = s.y; yield; }
+        yield* go(w, p, s.x / T + 2);
+      }
+      yield* go(w, p, end + 5.2 - i * 0.9, { tol: 14 });
+    }
+  },
+  * portalok({ w, X, team }, ...good) {
+    for (const [i, p] of team().entries()) {
+      for (const [j, g] of good.entries()) {
+        const x = X + 17 * j;
+        for (let k = 0; k < g; k++) { // átugorja a rosszat
+          yield* go(w, p, x + 6.3 + 3.5 * k, { tol: 4 });
+          yield* wait(6);
+          p.input = JUMP; yield* wait(4);
+          while (!p.support) { p.input = JUMP | (cx(p) < (x + 9 + 3.5 * k) * T ? RIGHT : 0); yield; }
+        }
+        p.input = RIGHT;
+        while (cx(p) < (x + 16) * T) yield;
+      }
+      yield* go(w, p, X + 17 * good.length + 9 - i * 0.9, { tol: 14 });
+    }
+  },
+  * portalkapu({ w, X, team }, m = 1) {
+    for (let j = 0; j < m; j++) {
+      const x = X + 18 * j, t = team(), holder = t.at(-1);
+      for (const [i, p] of t.slice(0, -1).entries()) yield* go(w, p, x + 10.6 - i * 0.9, { tol: 14 });
+      yield* go(w, holder, x + 7.7);
+      for (const [i, p] of t.slice(0, -1).entries()) {
+        p.input = RIGHT; while (cx(p) < (x + 15) * T) yield;
+        yield* go(w, p, x + 23 - i * 0.9, { tol: 14 });
+      }
+      if (!w.players.some((p) => p !== holder && cx(p) > (x + 20.1) * T && cx(p) < (x + 21.4) * T)) yield* go(w, t.at(-2), x + 20.7);
+      holder.input = RIGHT; while (cx(holder) < (x + 15) * T) yield;
+      yield* go(w, holder, x + 18);
+    }
+  },
+  * valtofeny({ w, X, team, end }, m, gap = 1.5) {
+    for (const [i, p] of team().entries()) {
+      for (let k = 0; k <= m;) {
+        const x = k < m ? X + 9 + gap + k * (2 + gap) : end + 1;
+        if (k === 0) { yield* go(w, p, X + 5); if (w.phase) w.flare(p.id); }
+        const g = go(w, p, x, { tol: 13 });
+        let fell = false;
+        yield* until((function* () { while (!g.next().done) { if (k < m && !p.support && w.phase !== k % 2) w.flare(p.id); yield; } }()), () => (fell = p.y > 19.4 * T || (k > 1 && cx(p) < (X + 6) * T)));
+        if (fell) { p.input = 0; yield* wait(120); k = 0; } else k++;
+      }
+      yield* go(w, p, end + 5.2 - i * 0.9, { tol: 14 });
+    }
+  },
+  * helycsere({ w, X, team, end }, m) {
+    const zero = () => team().filter((p) => !p.team), one = team().filter((p) => p.team);
+    for (const [i, p] of one.entries()) {
+      while (cx(p) < (end - 6) * T) {
+        for (const [j, q] of zero().entries()) yield* go(w, q, X + 13 - j * 0.9, { tol: 10 });
+        yield* go(w, p, X + 8.4);
+        w.flare(p.id); yield* wait(10);
+        if (cx(p) < (X + 10) * T) throw new Error('a csere nem vitt be');
+        yield* until(hop(w, [p], Array.from({ length: m }, (_, k) => X + 16 + 3 * k), end - i * 0.9), () => cx(p) < (X + 8) * T);
+      }
+    }
+    yield* wait(80);
+    yield* all(zero().map((p, i) => go(w, p, end + 1 - i * 0.9, { tol: 14 })));
+  },
 };
+// Jobbra fut, és a megadott széleknél ugrik (x a fejezet elejétől).
+function* dash(w, p, X, edges, x) {
+  const left = [...edges];
+  while (cx(p) < x * T) {
+    while (left.length && cx(p) > (X + left[0]) * T + 14) left.shift();
+    p.input = RIGHT | (left.length && cx(p) > (X + left[0]) * T - 10 ? JUMP : p.vy < 0 ? JUMP : 0);
+    if (p.y > 19.4 * T) throw new Error('vízbe esett');
+    yield;
+  }
+  p.input = 0;
+}
+function* dashAll(w, t, X, edges, end) {
+  for (const [i, p] of t.entries()) {
+    yield* dash(w, p, X, edges, end + 1);
+    yield* go(w, p, end + 5.2 - i * 0.9, { tol: 14 });
+  }
+}
+// Mozgó pallókon át: megvárja, amíg a következő elérhető.
+function* ferry(w, t, X, limit) {
+  const end = limit - 3;
+  const stops = [...w.movers.filter((m) => m.x > X * T && m.x < end * T), ...w.solids.filter((s) => s.w === T && s.x > (X + 8) * T && s.x < end * T)]
+    .sort((a, b) => (a.bx ?? a.x) - (b.bx ?? b.x));
+  for (const [i, p] of t.entries()) {
+    yield* go(w, p, X + 7.2);
+    for (let k = 0; k <= stops.length; k++) {
+      const o = stops[k], on = stops[k - 1], goal = () => (o ? o.x + o.w / 2 : (end + 0.8) * T);
+      let old = goal();
+      const near = () => { const e = on ? on.x + on.w : (X + 8) * T, g = (o ? o.x : end * T) - e, up = p.y + PH - (o ? o.y : G * T); const ok = g < 2.6 * T && g > -T && up < 1.4 * T && up > -3 * T; old = goal(); return ok; };
+      const steer = (x, jump) => { const d = x - cx(p) - p.vx * 3; p.input = (Math.abs(d) < 6 ? 0 : d > 0 ? RIGHT : LEFT) | (jump ? JUMP : 0); };
+      while (!near()) { if (on) steer(on.x + on.w - 14); yield; }
+      const edge = () => (on ? on.x + on.w : (X + 8) * T) - 8;
+      while (cx(p) < edge()) { p.input = RIGHT; yield; }
+      p.input = RIGHT | JUMP; yield; yield;
+      while (!p.support && p.y < 19.4 * T) { steer(goal(), true); yield; }
+      if (p.y > 19.4 * T || cx(p) < (X + 7.9) * T) { p.input = 0; yield* wait(60); yield* go(w, p, X + 7.2); k = -1; continue; }
+      p.input = 0;
+    }
+    yield* go(w, p, end + 5.2 - i * 0.9, { tol: 14 });
+  }
+}
 // Egyesével, kőről kőre; aki leesik, elölről kezdi.
 function* hop(w, t, stones, end, pause = 0) {
   for (const [rank, p] of t.entries()) {
@@ -348,7 +544,7 @@ export function* solve(w) {
       embers: () => w.embers.filter((e) => e.sec === i),
     };
     yield* spread(w, ctx.team(), X + 6.6);
-    yield* scripts[s.type](ctx, ...w.spec.sections[i].slice(1));
+    yield* scripts[s.type](ctx, ...split(w.spec.sections[i].slice(1)).args);
     // Sorban odaállnak, hogy minden parázs odaérjen; ha már ég, befér mindenki.
     yield* until(spread(w, ctx.team(), s.beacon + 4.4), () => w.beacon.lit);
     yield* until(all(ctx.team().map((p) => go(w, p, s.beacon + 2, { tol: 40 }))), () => w.section !== i || w.won);

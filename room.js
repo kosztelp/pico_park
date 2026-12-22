@@ -154,6 +154,7 @@ const handlers = {
     const id = ws.ids[m.s === 1 ? 1 : 0];
     if (!id || !ws.room?.world || Date.now() - (ws.lastFlare || 0) < 300) return;
     ws.lastFlare = Date.now();
+    ws.room.world.flare(id);
     ws.room.broadcast({ t: 'flare', id });
   },
   start(ws, m) {

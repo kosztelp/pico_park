@@ -1,24 +1,14 @@
 // Egyszemélyes mód: minden fejezet megoldható, és trükk nélkül egyik sem.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { SOLO_LEVELS, SOLO_SECTIONS, SOLO_WORLDS, SoloWorld, TRICK, soloLevel } from '../public/shared/solo.js';
+import { SOLO_LEVELS, SOLO_WORLDS, SoloWorld, TRICK, soloLevel } from '../public/shared/solo.js';
 import { RIGHT, T } from '../public/shared/sim.js';
 import { playEcho } from './solo-bots.js';
-import { replay, search } from './solver.js';
-
-const solutions = JSON.parse(readFileSync(new URL('./solo-solutions.json', import.meta.url)));
+import { playSolo } from './play-solo.js';
 
 test('minden világhoz 4 pálya tartozik', () => assert.equal(SOLO_LEVELS.length, SOLO_WORLDS.length * 4));
 
-SOLO_LEVELS.forEach((level, n) => level.sections.forEach(([type], k) => {
-  const { mode } = SOLO_SECTIONS[type];
-  test(`${n + 1}. ${level.name}, ${k + 1}. fejezet (${type})`, () => {
-    if (mode === 'echo') playEcho(level, k);
-    else assert.ok(replay(level, k, solutions[`${n}.${k}`].split(' ').map((v) => v.split('x').map(Number))), 'a mentett megoldás nem jó: node test/make-solutions.js');
-    if (mode !== 'twin') assert.equal(search(level, k, { trick: false, grain: 8, limit: 8000 }), null, 'trükk nélkül is átjutni');
-  });
-}));
+playSolo(0, 20);
 
 test('egy teljes pálya egyhuzamban, fejezetről fejezetre', () => {
   const w = new SoloWorld(SOLO_LEVELS[0]);

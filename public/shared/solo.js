@@ -1,9 +1,14 @@
 // Egyszemélyes mód: saját trükkök, fejezetek és pályák. A böngészőben fut, szerver nélkül.
-// Három trükk van (a fejezet `mode` mezője):
+// A trükkök (a fejezet `mode` mezője):
 //   echo – az árnyékod megismétli, amit felvettél, és ott marad, ahol eltűntél
 //   twin – az ikred tükrözve mozog (up: a plafonon jár, veled egy irányba)
 //   flip – megfordítható gravitáció
-import { World, T, PW, PH, LEFT, RIGHT, JUMP, hit } from './sim.js';
+//   valt – két világ közt vált: egyszerre csak a piros vagy csak a kék kövek szilárdak
+//   csere – helyet cserél a kijelölt szoborral
+//   zsugor – összemegy és visszanő
+//   ido – megállítja a legközelebbi mozgó dolgot
+import { World, T, PW, PH, LEFT, RIGHT, JUMP, SMALL, hit } from './sim.js';
+import { MAP_SECTIONS, MAP_WORLDS, MAP_LEVELS } from './maps.js';
 
 export const TRICK = 8;
 export const REC_MAX = 720; // legfeljebb 12 mp-es felvétel
@@ -176,9 +181,11 @@ export const SOLO_SECTIONS = {
   },
 };
 // A fejezettípusok a létszámot kapják első paraméternek; itt nincs rá szükség.
+Object.assign(SOLO_SECTIONS, MAP_SECTIONS);
 const defs = Object.fromEntries(Object.entries(SOLO_SECTIONS).map(([k, v]) => [k, { ...v, make: (_, ...a) => v.make(...a) }]));
 export const soloLevel = (name, ...sections) => ({ name, sections, defs });
 
+const REACH = 11 * T; // ennél messzebbi szoborral nem lehet cserélni
 export class SoloWorld extends World {
   constructor(level, section = 0) {
     super(level, [1], { section });
@@ -190,7 +197,7 @@ export class SoloWorld extends World {
   get mode() { return this.L.sections[this.section].mode; }
   get me() { return this.players[0]; }
   need(v) { return v === 'all' ? 1 : v; }
-  bodies() { return [...this.players, ...this.echoes]; }
+  bodies() { return [...this.players.filter((p) => !p.small), ...this.echoes]; } // a kicsi túl könnyű
   active(ids) { return super.active(ids) || (this.met && ids.includes(`${this.section}:meet`)); }
   setInput(id, bits) { this.me.input = bits & 15; }
 
@@ -202,11 +209,52 @@ export class SoloWorld extends World {
     this.awake = false;
     this.players.length = 1;
     this.me.up = false;
+    this.reset();
     if (this.L.sections[this.section].twin) {
       const { up } = this.L.sections[this.section].twin;
       this.players.push({ kind: 'player', id: 2, w: PW, h: PH, face: -1, input: 0, prev: 0, up: !!up });
       this.placeTwin();
     }
+  }
+
+  // Kétvilág, szobrok, méret, idő: alaphelyzet.
+  reset() {
+    const p = this.me;
+    if (p.small) Object.assign(p, { small: false, w: PW, h: PH, y: p.y + p.h - PH });
+    this.phase = 0;
+    for (const m of this.moving) m.frozen = false;
+    for (const b of this.blocks) if (b.statue && b.sec === this.section) Object.assign(b, { x: b.sx, y: b.sy, vy: 0 });
+  }
+
+  // Amelyik szoborral most cserélne: elsősorban arrafelé, amerre néz.
+  target() {
+    if (this.mode !== 'csere') return null;
+    const p = this.me, ahead = (b) => ((b.x - p.x) * p.face >= 0 ? 0 : 10000);
+    const cost = (b) => ahead(b) + Math.hypot(b.x - p.x, b.y - p.y);
+    return this.blocks.filter((b) => b.statue && b.sec === this.section && p.support !== b && Math.hypot(b.x - p.x, b.y - p.y) < REACH).sort((a, b) => cost(a) - cost(b))[0] || null;
+  }
+
+  resize(p) {
+    const w = p.small ? PW : PW * SMALL, h = p.small ? PH : PH * SMALL, y = p.y + p.h - h, mid = p.x + (p.w - w) / 2;
+    const solid = [...this.obstacles(p)];
+    for (const d of [0, 3, -3, 7, -7, 13, -13]) {
+      const to = { x: mid + d, y, w, h };
+      if (solid.some((o) => hit(to, o))) continue;
+      Object.assign(p, to, { small: !p.small, support: null });
+      return true;
+    }
+    return false; // nincs hely megnőni
+  }
+
+  freeze(p) {
+    const gap = (m) => Math.hypot(m.x + (m.w || 0) / 2 - p.x - p.w / 2, m.y - p.y - p.h / 2);
+    const here = this.moving.filter((m) => m.bx > this.sectionInfo().x * T && m.bx < this.sectionInfo().beacon * T);
+    const m = here.sort((a, b) => gap(a) - gap(b))[0];
+    if (!m) return false;
+    const was = m.frozen;
+    for (const o of here) o.frozen = false; // egyszerre csak egy állhat
+    m.frozen = !was;
+    return true;
   }
 
   placeTwin() {
@@ -219,7 +267,7 @@ export class SoloWorld extends World {
 
   setEchoes(list) {
     this.echoes = list;
-    this.thin = [...this.lights, ...this.shy, ...this.crumbles, ...list]; // árnyékra csak felülről lehet lépni
+    this.thin = [...this.baseThin, ...list]; // árnyékra csak felülről lehet lépni
   }
 
   enter(i) {
@@ -228,6 +276,7 @@ export class SoloWorld extends World {
   }
 
   spawn(p, slot) {
+    if (this.echoes) this.reset();
     super.spawn(this.me ?? p, 0);
     if (!this.echoes) return; // még a konstruktorban vagyunk
     this.me.up = false;
@@ -262,6 +311,15 @@ export class SoloWorld extends World {
     if (this.mode === 'flip' && p.support) {
       Object.assign(p, { up: !p.up, support: null, coyote: 0, vy: 0 });
       events.push('flip');
+    } else if (this.mode === 'valt') {
+      this.flip();
+    } else if (this.mode === 'csere') {
+      const b = this.target();
+      if (b) { this.swap(p, b); b.vy = 0; }
+    } else if (this.mode === 'zsugor') {
+      events.push(this.resize(p) ? (p.small ? 'small' : 'big') : 'wrong');
+    } else if (this.mode === 'ido') {
+      if (this.freeze(p)) events.push('freeze');
     } else if (this.mode === 'echo') {
       if (this.rec) this.snap(p, events);
       else if (p.support) {
@@ -316,15 +374,15 @@ export class SoloWorld extends World {
     const s = super.snapshot();
     let k = 0;
     for (const e of s.e) if (e[3]) e[0] += 16 * (k++ - (s.e.filter((o) => o[3]).length - 1) / 2);
-    s.p.forEach((v, i) => v.push(this.players[i].up ? 1 : 0));
     s.ec = this.echoes.map((e) => [e.x, e.y, e.face, e.i < e.path.length ? 1 : 0]);
     s.rec = this.rec ? [this.rec.x, this.rec.y, this.rec.path.length / REC_MAX] : null;
     s.time = this.time;
+    s.tg = this.blocks.indexOf(this.target());
     return s;
   }
 }
 
-export const SOLO_WORLDS = ['Árnyék', 'Ikrek', 'Bukfenc', 'Kavalkád', 'Visszhang'];
+export const SOLO_WORLDS = ['Árnyék', 'Ikrek', 'Bukfenc', 'Kavalkád', 'Visszhang', ...MAP_WORLDS];
 // Világonként 4 pálya, pályánként 5 fejezet.
 export const SOLO_LEVELS = [
   // I. Árnyék
@@ -401,4 +459,5 @@ export const SOLO_LEVELS = [
   soloLevel('Lámpás a levegőben', ['fenyjaro', 5, 1], ['terasz'], ['duett', [0, 1, 0, 1, 0, 1]], ['mentokotel', 2], ['kolanc', 13]),
   soloLevel('Zenekar', ['duett', [1, 0, 1, 0, 1, 0]], ['letra'], ['ajtosor'], ['fenyjaro', 4, 3], ['katapult']),
   soloLevel('Az utolsó felvétel', ['terasz'], ['kolanc', 14], ['duett', [0, 1, 0, 1, 0, 1, 0, 1]], ['szakadek', 11], ['fenyjaro', 5, 1]),
+  ...MAP_LEVELS.map((l) => soloLevel(...l)),
 ];

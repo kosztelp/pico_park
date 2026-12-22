@@ -1,8 +1,8 @@
 # Pislák
 
 Online kooperatív puzzle-platformer 2–6 játékosnak, böngészőben. Kis lámpások visznek
-parazsat a kialudt világítótoronyhoz. 30 pálya van öt világban, mindegyik
-6 fejezetből áll. Van egyszemélyes mód is, 20 saját pályával. A fejezetek végén mécses az ellenőrzőpont. A tornyok magassága a létszámhoz igazodik.
+parazsat a kialudt világítótoronyhoz. 60 pálya van tíz világban, mindegyik
+6 fejezetből áll. Van egyszemélyes mód is, 40 saját pályával. A fejezetek végén mécses az ellenőrzőpont. A tornyok magassága a létszámhoz igazodik.
 
 ## Indítás
 
@@ -45,9 +45,14 @@ A „Teljes képernyő” gomb a menükben és játék közben is ott van, gépe
 Nyisd meg a megosztott linket, vagy olvasd be a lobbiban lévő QR-kódot. Joystick és gombok jelennek meg
 (a joystick nyilakra cserélhető). Játszani fekvő telefonnal lehet, álló helyzetben a játék szól. Ha megszakad a kapcsolat (pl. képernyőzár), a játék magától visszalép a szobába.
 
+## Világok (közös játék)
+
+Alkony, erdő, parázs, délibáb és éjfél után: **Vásár** (libikóka, mérleg, trambulin), **Jégmező** (jég, saját jelű kövek és függönyök),
+**Óramű** (mozgó pallók, fűrészek, futószalag), **Mélytenger** (örvények, sötét járatok) és **Csillagköz** (kis gravitáció, színváltás, helycsere, üldöző sötétség).
+
 ## Egyedül
 
-Az „Egyedül játszom” gomb 20 pályát nyit meg, pályánként 5 fejezettel. A böngészőben fut, ezért nincs hálózati késése.
+Az „Egyedül játszom” gomb 40 pályát nyit meg, pályánként 5 fejezettel. A böngészőben fut, ezért nincs hálózati késése.
 A trükkgomb az E, telefonon a ✦:
 
 - **Árnyék** – felveszi a mozgásodat; leállításkor visszakerülsz az elejére, az árnyékod pedig megismétli
@@ -55,12 +60,20 @@ A trükkgomb az E, telefonon a ✦:
 - **Bukfenc** – megfordul a gravitáció
 - **Kavalkád** – mindez együtt
 - **Visszhang** – nehezebb árnyékos pályák
+- **Két világ** – a piros és a kék kövek közül mindig csak az egyik szilárd, a gomb vált
+- **Szoborkert** – helyet cserélsz egy szoborral
+- **Porszem** – összemész: átférsz a réseken, megtart a pókháló, felkap a szél, de alig ugrasz
+- **Időfék** – megállítasz egy mozgó pallót vagy fűrészt
+- **Káosz** – mind együtt, néha sötétben vagy üldözéssel
+
+Az Időfék néhány fejezetén ügyes időzítéssel a gomb nélkül is át lehet jutni.
 
 ## Felépítés
 
 - `public/shared/levels.js` – fejezettípusok (`SECTIONS`) és a belőlük összerakott pályák (`LEVELS`)
 - `public/shared/sim.js` – fizika és szabályok, 60 lépés/mp
 - `public/shared/solo.js` – az egyszemélyes mód trükkjei, fejezetei és pályái
+- `public/shared/maps.js` – a karakterekből kirakott egyszemélyes pályák
 - `public/controllers.js`, `public/kontroller.html` – telefonos és rendes kontrollerek
 - `room.js` – szobák, üzenetek; a szerver számol mindent, 30 pillanatkép/mp
 - `server.js` – helyi Node-szerver, `worker.js` + `wrangler.jsonc` – ugyanez Cloudflare-en
