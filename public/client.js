@@ -464,7 +464,7 @@ const PALETTES = [
   { sky: ['#0c1430', '#25305e', '#565a93'], hills: ['#2b3766', '#202a52', '#171f3f'], moss: '#7f8fd0' },
 ];
 
-const palette = () => PALETTES[Math.max(0, solo ? [0, 3, 4, 2][Math.floor(levelIdx / 4)] : Math.floor(levelIdx / 6))];
+const palette = () => PALETTES[Math.max(0, solo ? [0, 3, 4, 2, 1][Math.floor(levelIdx / 4)] : Math.floor(levelIdx / 6))];
 
 function backdrop(vw, vh, now, lit) {
   const pal = palette();

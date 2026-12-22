@@ -140,6 +140,62 @@ const scripts = {
     p.input = 0; yield* wait(10);
     yield* fly(w, p, X + 15.5);
   },
+  * duett({ w, p, X }, order = [0, 1, 0, 1]) {
+    const q = w.seqs.find((v) => v.x * T > X * T && v.x < X + 28);
+    yield* press(p);
+    yield* go(w, p, X + 7);
+    yield* wait(150);
+    for (let i = 0; i < 5; i++) { p.input = JUMP; yield* wait(20); p.input = 0; yield* wait(64); }
+    yield* press(p);
+    yield* go(w, p, X + 19);
+    while (!q.done) {
+      if (q.order[q.progress] === 1 && p.support) { p.input = JUMP; yield* wait(3); p.input = 0; while (!p.support) yield; }
+      yield;
+    }
+  },
+  * fenyjaro({ w, p, X }, len = 2, rest = 3) {
+    const end = X + 8 + len * 2 + rest;
+    yield* go(w, p, X + 5);
+    if (len <= 2) { yield* press(p); yield* go(w, p, X + 7.6); yield* press(p); } else yield* leaveInAir(w, p, X + 8, 31);
+    yield* wait(120);
+    p.input = RIGHT;
+    const reach = Math.min(len, 4) * 2; // eddig világít
+    while (p.x + 13 < (X + 8 + reach - 0.2) * T) yield;
+    yield* fly2(w, p, end + 1.5);
+  },
+  * ajtosor({ w, p, X }) {
+    yield* go(w, p, X + 2);
+    yield* press(p);
+    for (const [j, t] of [[0, 230], [1, 140], [2, 5]]) { yield* go(w, p, X + 4.7 + 4 * j); yield* wait(t); }
+    yield* press(p);
+    for (let j = 0; j < 3; j++) {
+      yield* go(w, p, X + 15.8 + 4 * j);
+      const g = w.gates.find((o) => o.x === (X + 17 + 4 * j) * T);
+      while (!g.open) yield;
+    }
+    yield* go(w, p, X + 27.5);
+  },
+  * terasz({ w, p, X }) {
+    for (const f of [X + 10, X + 19]) {
+      yield* go(w, p, f - 0.6, { tol: 4 });
+      yield* press(p);
+      p.input = JUMP; yield* wait(5);
+      yield* press(p);
+      yield* wait(30);
+      yield* mount(w, p, last(w), f - 2);
+      yield* fly(w, p, f + 1);
+    }
+    yield* go(w, p, X + 23);
+  },
+  * kolanc({ w, p, X }, gap = 13) {
+    yield* go(w, p, X + 5);
+    yield* leaveInAir(w, p, X + 8, 31);
+    yield* wait(120);
+    yield* jumpTo(w, p, (X + 8) * T + 6, last(w));
+    yield* extend(w, p);
+    yield* extend(w, p);
+    yield* fly2(w, p, X + 8 + gap + 2);
+  },
   * szakadek({ w, p, X }, gap = 10) {
     yield* go(w, p, X + 5);
     yield* leaveInAir(w, p, X + 8, 31);
@@ -154,6 +210,14 @@ const scripts = {
     yield* fly2(w, p, X + 8 + gap + 2);
   },
 };
+// Ahogy a legutóbbi árnyékon áll, innen ugrik tovább, és újabbat hagy a levegőben.
+function* extend(w, p) {
+  yield* press(p);
+  p.input = RIGHT | JUMP; yield* wait(30);
+  yield* press(p);
+  yield* wait(60);
+  yield* jumpTo(w, p, p.x + 20, last(w));
+}
 function* fly2(w, p, x) { // lapos, hosszú ugrás
   p.input = RIGHT; yield* wait(4);
   p.input = RIGHT | JUMP; yield* wait(3);

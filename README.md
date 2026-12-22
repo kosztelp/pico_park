@@ -2,7 +2,7 @@
 
 Online kooperatív puzzle-platformer 2–6 játékosnak, böngészőben. Kis lámpások visznek
 parazsat a kialudt világítótoronyhoz. 30 pálya van öt világban, mindegyik
-6 fejezetből áll. Van egyszemélyes mód is, 16 saját pályával. A fejezetek végén mécses az ellenőrzőpont. A tornyok magassága a létszámhoz igazodik.
+6 fejezetből áll. Van egyszemélyes mód is, 20 saját pályával. A fejezetek végén mécses az ellenőrzőpont. A tornyok magassága a létszámhoz igazodik.
 
 ## Indítás
 
@@ -31,13 +31,14 @@ helyzetben kényelmesebb. Ha megszakad a kapcsolat (pl. képernyőzár), a ját�
 
 ## Egyedül
 
-Az „Egyedül játszom” gomb 16 pályát nyit meg, pályánként 5 fejezettel. A böngészőben fut, ezért nincs hálózati késése.
+Az „Egyedül játszom” gomb 20 pályát nyit meg, pályánként 5 fejezettel. A böngészőben fut, ezért nincs hálózati késése.
 A trükkgomb az E, telefonon a ✦:
 
 - **Árnyék** – felveszi a mozgásodat; leállításkor visszakerülsz az elejére, az árnyékod pedig megismétli
 - **Ikrek** – az ikred tükrözve vagy a plafonon mozog veled
 - **Bukfenc** – megfordul a gravitáció
 - **Kavalkád** – mindez együtt
+- **Visszhang** – nehezebb árnyékos pályák
 
 ## Felépítés
 

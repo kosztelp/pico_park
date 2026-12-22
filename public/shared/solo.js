@@ -47,7 +47,7 @@ export const SOLO_SECTIONS = {
   },
   levego: {
     mode: 'echo',
-    hint: 'Az árnyékod ott marad, ahol eltűntél, akár a levegőben is. Állítsd le a felvételt ugrás közben!',
+    hint: 'Az árnyékod a levegőben is ott marad. Felvétel, ugrás a szakadék fölé, és esés közben, peremmagasságban állítsd le! Aztán ugorj a fejére.',
     make: (gap = 7, m = 1) => ({
       w: 8 + (gap + 5) * m, water: range(m, (j) => water(8 + (gap + 5) * j, gap)),
       solids: [[0, G, 8, 3], ...range(m, (j) => [8 + gap + (gap + 5) * j, G, 5, 3])],
@@ -99,6 +99,44 @@ export const SOLO_SECTIONS = {
     mode: 'echo',
     hint: 'Két árnyék, két lebegő kő. Ugorj, hagyd ott magad, és folytasd onnan!',
     make: (gap = 10) => ({ w: 13 + gap, echoes: 2, solids: [[0, G, 8, 3], [8 + gap, G, 5, 3]], water: [water(8, gap)] }),
+  },
+  duett: {
+    mode: 'echo',
+    hint: 'Dobbantsatok felváltva a két lapon, ahogy a kapu fölött látod! Vedd fel, ahogy egyenletesen ugrálsz az egyiken, aztán játssz rá a másikon.',
+    make: (order = [0, 1, 0, 1]) => ({
+      w: 28, solids: [[0, G, 28, 3], [24, 0, 1, 14]],
+      plates: [{ id: 'a', x: 6, y: G, w: 2, need: 1 }, { id: 'b', x: 18, y: G, w: 2, need: 1 }],
+      seqs: [{ id: 's', plates: ['a', 'b'], window: 90, x: 24.5, y: 12.6, order }],
+      gates: [door(24, ['s'])],
+    }),
+  },
+  fenyjaro: {
+    mode: 'echo',
+    hint: 'A fénypalló csak két lámpás közelében tart meg. Az árnyékod is világít, a kérdés csak az, hol hagyod.',
+    make: (len = 2, rest = 3) => ({
+      w: 13 + len * 2 + rest, water: [water(8, len * 2 + rest)],
+      solids: [[0, G, 8, 3], [8 + len * 2 + rest, G, 5, 3]],
+      lights: range(len, (i) => [8 + 2 * i, G, 2]),
+    }),
+  },
+  ajtosor: {
+    mode: 'echo',
+    hint: 'Három lap, három ajtó, egyetlen felvétel. Annyit várj mindegyiken, amennyi alatt átérsz!',
+    make: () => ({
+      w: 30, solids: [[0, G, 30, 3], ...range(3, (j) => [17 + 4 * j, 0, 1, 14])],
+      plates: range(3, (j) => ({ id: `a${j}`, x: 4 + 4 * j, y: G, w: 1.5, need: 1 })),
+      gates: range(3, (j) => door(17 + 4 * j, [`a${j}`])),
+    }),
+  },
+  terasz: {
+    mode: 'echo',
+    hint: 'Két magas lépcsőfok. Az árnyékodat mindkettőnél újra a levegőbe kell akasztanod.',
+    make: () => ({ w: 26, solids: [[0, G, 26, 3], [10, 14, 11, 5], [19, 9, 2, 5]] }),
+  },
+  kolanc: {
+    mode: 'echo',
+    hint: 'Itt három árnyékod lehet. Építs belőlük hidat, egyiket a másik után!',
+    make: (gap = 13) => ({ w: 13 + gap, echoes: 3, solids: [[0, G, 8, 3], [8 + gap, G, 5, 3]], water: [water(8, gap)] }),
   },
   // ---------- iker ----------
   tukor: {
@@ -286,7 +324,7 @@ export class SoloWorld extends World {
   }
 }
 
-export const SOLO_WORLDS = ['Árnyék', 'Ikrek', 'Bukfenc', 'Kavalkád'];
+export const SOLO_WORLDS = ['Árnyék', 'Ikrek', 'Bukfenc', 'Kavalkád', 'Visszhang'];
 // Világonként 4 pálya, pályánként 5 fejezet.
 export const SOLO_LEVELS = [
   // I. Árnyék
@@ -358,4 +396,9 @@ export const SOLO_LEVELS = [
     ['felvono', 10], ['plafon', { w: 20, low: [[5, 2, 1]], pits: [[7, 3]], spikes: [[13, 2]], a: 15, b: 11 }],
     ['bukfenc', { w: 40, pits: [[5, 6], [15, 6], [25, 6]], spikes: [[11, 3], [21, 3], [31, 2]], embers: [[8, 11], [18, 11], [28, 11]] }],
     ['tukor', { w: 26, low: [[8, 2, 2]], pits: [[12, 3], [17, 2]] }], ['szakadek', 11]),
+  // V. Visszhang: megint az árnyék, nehezebben
+  soloLevel('Duett', ['duett'], ['fenyjaro', 2, 3], ['ajtosor'], ['lepcso', 3], ['levego', 7, 2]),
+  soloLevel('Lámpás a levegőben', ['fenyjaro', 5, 1], ['terasz'], ['duett', [0, 1, 0, 1, 0, 1]], ['mentokotel', 2], ['kolanc', 13]),
+  soloLevel('Zenekar', ['duett', [1, 0, 1, 0, 1, 0]], ['letra'], ['ajtosor'], ['fenyjaro', 4, 3], ['katapult']),
+  soloLevel('Az utolsó felvétel', ['terasz'], ['kolanc', 14], ['duett', [0, 1, 0, 1, 0, 1, 0, 1]], ['szakadek', 11], ['fenyjaro', 5, 1]),
 ];

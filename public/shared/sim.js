@@ -233,7 +233,7 @@ export class World {
   stepLights() {
     for (const l of this.lights) {
       const cx = l.x + l.w / 2;
-      const near = this.players.filter((p) => Math.hypot(p.x + PW / 2 - cx, p.y + PH / 2 - l.y) < LIGHT_R).length;
+      const near = this.bodies().filter((p) => Math.hypot(p.x + PW / 2 - cx, p.y + PH / 2 - l.y) < LIGHT_R).length;
       l.lit = near >= this.need(2);
     }
     for (const l of this.shy) {
