@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 
 const dir = new URL('../public/', import.meta.url);
 const FILES = ['client.js', 'kontroller.js', 'controllers.js', 'view.js', 'qr.js', 'stick.js',
-  'shared/sim.js', 'shared/maps.js', 'shared/levels.js', 'shared/solo.js', 'shared/score.js', 'shared/custom.js', 'editor.js'];
+  'shared/sim.js', 'shared/maps.js', 'shared/levels.js', 'shared/solo.js', 'shared/score.js', 'shared/custom.js', 'shared/room.js', 'editor.js', 'net.js'];
 
 export function stamped(page) {
   const hash = createHash('sha256');

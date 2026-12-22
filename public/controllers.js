@@ -9,7 +9,7 @@ const keep = (id) => { try { sessionStorage.setItem('pislak-kontroller', id); } 
 const kept = () => { try { return sessionStorage.getItem('pislak-kontroller'); } catch { return null; } };
 
 let loading;
-export const loadPeer = () => loading ??= new Promise((resolve, reject) => {
+export const loadPeer = () => globalThis.Peer ? Promise.resolve(globalThis.Peer) : loading ??= new Promise((resolve, reject) => {
   const s = document.createElement('script');
   s.src = new URL('./vendor/peerjs.min.js', import.meta.url).href;
   s.onload = () => resolve(globalThis.Peer);

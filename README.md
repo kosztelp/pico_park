@@ -24,11 +24,13 @@ Egyedül is kipróbálható: a lobbiban hozzáadható egy második játékos ugy
 
 Ha a két játékos túl messze kerül egymástól, a képernyő kettéválik.
 
-## GitHubról, telepítés nélkül
+## GitHubról, telepítés és szerver nélkül
 
-<https://kosztelp.github.io/pico_park/> – egyedül vagy ketten egy gépen. A játék ilyenkor teljesen a böngészőben fut.
-Bekapcsolása: Settings → Pages → Deploy from a branch → az ág és a `/ (root)` mappa. Szobák itt nincsenek; ahhoz, hogy
-más gépről is játsszanak veled, az `Inditas.bat` kell (lásd lent).
+<https://kosztelp.github.io/pico_park/> – egyedül, ketten egy gépen, vagy szobában a barátokkal.
+A szobát a házigazda böngészője futtatja (`public/net.js`), a többiek WebRTC-n, közvetlenül hozzá kapcsolódnak; a két fél a PeerJS
+ingyenes, nyilvános párosítóján át talál egymásra. A szoba addig él, amíg a házigazda lapja nyitva van. Frissítés után ugyanazzal
+a kóddal újranyílik, de a futó pálya elölről indul. Ha egy hálózat tiltja a közvetlen kapcsolatot, marad az `Inditas.bat` (lásd lent).
+Bekapcsolása: Settings → Pages → Deploy from a branch → az ág és a `/ (root)` mappa.
 
 ## Kontrollerek
 
@@ -88,7 +90,8 @@ Az Időfék néhány fejezetén ügyes időzítéssel a gomb nélkül is át leh
 - `public/controllers.js`, `public/kontroller.html` – telefonos és rendes kontrollerek
 - `public/shared/score.js` – csillagok és célidők
 - `public/shared/custom.js`, `public/editor.js` – saját pályák kódja és a szerkesztő
-- `room.js` – szobák, üzenetek; a szerver számol mindent, 30 pillanatkép/mp
+- `public/shared/room.js` – szobák, üzenetek; a házigazda (böngésző vagy szerver) számol mindent, 30 pillanatkép/mp
+- `public/net.js` – szoba szerver nélkül, WebRTC-n
 - `server.js` – helyi Node-szerver, `worker.js` + `wrangler.jsonc` – ugyanez Cloudflare-en
 - `public/` – kliens (canvas)
 

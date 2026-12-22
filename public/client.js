@@ -8,6 +8,7 @@ import { editor } from './editor.js';
 import { drawQr } from './qr.js';
 import { stick } from './stick.js';
 import { controllers } from './controllers.js';
+import { guestSocket, hostSocket } from './net.js';
 
 const $ = (id) => document.getElementById(id);
 const COLORS = ['#ffc25c', '#ff8f78', '#8fe0b0', '#8ec9ff', '#e3a6f2', '#f4f0dc'];
@@ -25,20 +26,30 @@ const CUSTOM = -2; // saját pálya sorszáma
 const customNow = () => (solo ? solo.custom : room?.custom ? decode(room.custom) : null);
 const send = (m) => { if (solo) localSend(m); else if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
 
-let retry = 0;
+// Szerver nélkül (GitHub Pages) a házigazda böngészője a szerver, a többiek közvetlenül hozzá kapcsolódnak.
+let p2p = location.hostname.endsWith('github.io'), retry = 0;
+const HOSTED = 'pislak-gazda'; // a szoba, amit ez a lap nyitott: frissítés után újranyitjuk
+const hosted = {
+  get() { try { return sessionStorage.getItem(HOSTED) || ''; } catch { return ''; } },
+  set(code) { try { sessionStorage.setItem(HOSTED, code); } catch { /* privát mód */ } },
+};
 function connect(first) {
   stopLocal();
   if (ws) { ws.onclose = ws.onmessage = null; ws.close(); }
   // A szobakód a címben is benne van: a Cloudflare ez alapján találja meg a szobát.
   const query = first.code ? `?szoba=${encodeURIComponent(first.code)}` : '';
-  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws${query}`);
+  if (p2p) {
+    if (first.t === 'join' && first.code === hosted.get()) first = { ...first, t: 'create' };
+    ws = first.t === 'create' ? hostSocket(first.code) : guestSocket(first.code);
+    if (!retry) toast('Kapcsolódás…', 15000);
+  } else ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws${query}`);
   ws.onopen = () => send(first);
   ws.onmessage = (e) => receive(JSON.parse(e.data));
-  ws.onclose = () => {
+  ws.onclose = (e) => {
     // Telefonon a képernyőzár is bontja a kapcsolatot: magától visszalépünk.
     if (room || (retry && first.t === 'join')) {
       const code = room?.code || first.code;
-      if (retry < 6) {
+      if (retry < (p2p ? 20 : 6)) {
         retry++;
         toast('Megszakadt a kapcsolat, visszalépek…');
         buf = [];
@@ -47,7 +58,7 @@ function connect(first) {
         return;
       }
     }
-    toast(room ? 'Megszakadt a kapcsolat. Lépj be újra a kóddal.' : 'Nem érem el a szervert. Próbáld újra.');
+    toast(!room && e.text ? e.text : room ? 'Megszakadt a kapcsolat. Lépj be újra a kóddal.' : 'Nem érem el a szervert. Próbáld újra.');
     if (room) $('code').value = room.code;
     room = null;
     retry = 0;
@@ -74,6 +85,8 @@ function receive(m) {
   } else if (m.t === 'room') {
     const wasPlaying = room?.playing;
     retry = 0;
+    if (!room) $('toast').hidden = true; // „Kapcsolódás…”
+    if (p2p && m.host) hosted.set(m.code);
     room = m;
     history.replaceState(null, '', `?szoba=${m.code}`);
     if (!m.playing) { buf = []; levelIdx = -1; }
@@ -83,8 +96,12 @@ function receive(m) {
     flares.set(m.id, performance.now());
     sound('flare');
   } else if (m.t === 'finished') toast('Ég a fény minden toronyban. Végigvittétek a játékot!', 8000);
-  else if (m.t === 'error') {
-    toast(m.text);
+  else if (m.t === 'bye') {
+    toast('A házigazda bezárta a szobát.', 6000);
+    leaveRoom();
+  } else if (m.t === 'error') {
+    toast(m.text, 7000);
+    if (p2p && !room) { ws.onclose = ws.onmessage = null; ws.close(); ws = null; } // nem fogadott be a szoba
     if (retry) { retry = 0; room = null; showUI(); }
   }
 }
@@ -323,6 +340,7 @@ function showUI() {
   $('second').hidden = room.mine.length > 1 || room.members.length >= room.max;
   document.querySelectorAll('.p2').forEach((e) => { e.hidden = room.mine.length < 2; });
   $('waitMsg').textContent = !enough ? 'Még legalább egy játékos kell az induláshoz.' : room.host ? '' : 'A házigazda indítja a játékot.';
+  $('hostNote').hidden = !(p2p && room.host);
 }
 
 // ---------- pályaszerkesztő ----------
@@ -427,13 +445,13 @@ controllers.on = {
   change: (text) => { if (text) toast(text); showControllers(); },
 };
 
-// Van-e mögöttünk játékszerver? GitHub Pagesen nincs, ott csak helyben lehet játszani.
+// Van-e mögöttünk játékszerver? GitHub Pagesen nincs, ott a házigazda böngészője az.
 (async () => {
   let server = false;
   try { server = !location.hostname.endsWith('github.io') && (await (await fetch('healthz')).text()).trim() === 'ok'; } catch { /* nincs */ }
-  $('homeForm').hidden = !server;
-  $('noServer').hidden = server;
-  if (!server && $('code').value) toast('Ezen az oldalon nincsenek szobák. Kérd el a barátodtól a friss linket.', 8000);
+  p2p = !server;
+  const code = $('code').value;
+  if (p2p && code && code === hosted.get() && !room && !solo) connect({ t: 'create', code, name: $('name').value });
 })();
 $('soloBack').onclick = () => { $('soloMenu').hidden = true; showUI(); };
 
@@ -470,11 +488,19 @@ $('homeForm').onsubmit = (e) => {
 };
 $('second').onclick = () => send({ t: 'second', name: `${($('name').value || 'Névtelen').slice(0, 10)} 2` });
 $('start').onclick = () => {
+  audio();
   const v = $('level').value;
   send(v.startsWith('1.') ? { t: 'start', custom: v } : { t: 'start', level: +v }); $('start').blur(); };
 $('restart').onclick = (e) => { send({ t: 'restart' }); e.target.blur(); };
 $('toLobby').onclick = () => send({ t: 'lobby' });
-$('leave').onclick = () => { send({ t: 'leave' }); room = null; retry = 0; history.replaceState(null, '', location.pathname); showUI(); };
+function leaveRoom() {
+  if (p2p && ws) { ws.onclose = ws.onmessage = null; ws.close(); ws = null; hosted.set(''); }
+  room = null;
+  retry = 0;
+  history.replaceState(null, '', location.pathname);
+  showUI();
+}
+$('leave').onclick = () => { send({ t: 'leave' }); leaveRoom(); };
 $('copy').onclick = async () => {
   const link = inviteLink();
   try { await navigator.clipboard.writeText(link); toast('Kimásoltam a linket.'); } catch { toast(link, 12000); }
