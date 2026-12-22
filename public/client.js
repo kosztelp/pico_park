@@ -448,6 +448,7 @@ controllers.on = {
 // Van-e mögöttünk játékszerver? GitHub Pagesen nincs, ott a házigazda böngészője az.
 (async () => {
   let server = false;
+  await null; // előbb fusson végig a fájl többi része (a szobakód mezője is lejjebb töltődik ki)
   try { server = !location.hostname.endsWith('github.io') && (await (await fetch('healthz')).text()).trim() === 'ok'; } catch { /* nincs */ }
   p2p = !server;
   const code = $('code').value;
