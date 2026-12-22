@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
 const dir = new URL('../public/', import.meta.url);
-const FILES = ['client.js', 'kontroller.js', 'controllers.js', 'fullscreen.js', 'qr.js', 'stick.js',
+const FILES = ['client.js', 'kontroller.js', 'controllers.js', 'view.js', 'qr.js', 'stick.js',
   'shared/sim.js', 'shared/levels.js', 'shared/solo.js'];
 
 export function stamped(page) {

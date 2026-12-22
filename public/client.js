@@ -1,4 +1,4 @@
-import { fullButtons, toggleFull } from './fullscreen.js';
+import { fullButtons, toggleFull } from './view.js';
 import { LEVELS, WORLDS, buildLevel } from './shared/levels.js';
 import { World, T, TICK_MS, PW, PH, LEFT, RIGHT, JUMP } from './shared/sim.js';
 import { SOLO_LEVELS, SOLO_WORLDS, SoloWorld, TRICK } from './shared/solo.js';

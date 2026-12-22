@@ -1,7 +1,7 @@
 // A telefon oldala: csak gombokat küld a játékot futtató gépnek.
 import { LEFT, RIGHT, JUMP } from './shared/sim.js';
 import { stick } from './stick.js';
-import { fullButtons } from './fullscreen.js';
+import { fullButtons } from './view.js';
 import { PREFIX, loadPeer, peerOptions } from './controllers.js';
 
 const $ = (id) => document.getElementById(id);
