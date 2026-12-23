@@ -1,4 +1,4 @@
-import { fullButtons, installHelp, mustTurn, toggleFull, turnButton, turned, updateTurn } from './view.js';
+import { fullButtons, mustTurn, toggleFull, turnButton, turned, updateTurn } from './view.js';
 import { LEVELS, WORLDS, buildLevel } from './shared/levels.js';
 import { World, T, TICK_MS, PW, PH, LEFT, RIGHT, JUMP, SMALL } from './shared/sim.js';
 import { SOLO_LEVELS, SOLO_WORLDS, SoloWorld, TRICK } from './shared/solo.js';
@@ -541,7 +541,7 @@ async function keepAwake() {
 document.addEventListener('visibilitychange', keepAwake);
 
 turnButton($('turn'));
-fullButtons(document.querySelectorAll('.fullBtn'), () => installHelp(room && !room.solo ? room.code : ''));
+fullButtons(document.querySelectorAll('.fullBtn'));
 // Kattintás után ne maradjon a gombon a fókusz, különben a szóköz ugrás helyett újra megnyomná.
 $('hudBtns').addEventListener('click', (e) => { if (e.detail) document.activeElement?.blur(); });
 addEventListener('keydown', (e) => {

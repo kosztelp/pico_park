@@ -1,7 +1,7 @@
 // A telefon oldala: csak gombokat küld a játékot futtató gépnek.
 import { LEFT, RIGHT, JUMP } from './shared/sim.js';
 import { stick } from './stick.js';
-import { fullButtons, installHelp, installed, turnButton, updateTurn } from './view.js';
+import { fullButtons, installed, turnButton, updateTurn } from './view.js';
 import { emoteButtons } from './look.js';
 import { PREFIX, isCode, loadPeer, peerOptions } from './controllers.js';
 
@@ -63,7 +63,7 @@ function set(mask, on) {
   send({ b: bits });
 }
 stick($('dir'), (d) => set(LEFT | RIGHT, d), { float: true, toggle: $('padStyle') });
-fullButtons(document.querySelectorAll('.fullBtn'), () => installHelp(id));
+fullButtons(document.querySelectorAll('.fullBtn'));
 $('exit').hidden = !installed; // az ikonról indítva nincs böngésző-vissza
 turnButton($('turn'));
 updateTurn();

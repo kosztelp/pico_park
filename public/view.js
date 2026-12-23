@@ -32,24 +32,6 @@ function checkZoom() {
 }
 visualViewport?.addEventListener('resize', () => { clearTimeout(unzoom); unzoom = setTimeout(checkZoom, 250); });
 
-// iPhone: a böngészősáv csak a főképernyőre tett játékból tűnik el. code: amit az ikonról indítva be kell írni.
-export function installHelp(code = '') {
-  doc.getElementById('install')?.remove();
-  const box = doc.createElement('div'), card = doc.createElement('div');
-  box.id = 'install';
-  box.role = 'dialog';
-  box.ariaLabel = 'Teljes képernyő iPhone-on';
-  card.innerHTML = `<h2>Teljes képernyő</h2><p>Az iPhone a böngészőben ezt nem engedi, a főképernyőről indítva viszont nincs böngészősáv. Egyszer kell beállítani:</p>
-    <ol><li>Safariban nyomd meg a <b>Megosztás</b> gombot (lehet, hogy a <b>•••</b> mögött van).</li><li>Válaszd a <b>Főképernyőhöz adás</b> pontot.</li><li>Indítsd a <b>Pislák</b> ikont, és ott nyomd meg a <b>Kontroller</b> gombot.</li><li>Írd be a kódot<span></span>.</li></ol>`;
-  if (code) card.querySelector('span').append(': ', Object.assign(doc.createElement('b'), { className: 'code', textContent: code.toUpperCase() }));
-  else card.querySelector('span').textContent = ', amit a gép képernyőjén látsz';
-  const ok = Object.assign(doc.createElement('button'), { type: 'button', className: 'primary', textContent: 'Értem' });
-  ok.onclick = () => box.remove();
-  card.append(ok);
-  box.append(card);
-  doc.body.append(box);
-  ok.focus({ preventScroll: true });
-}
 export const installed = already;
 
 export async function toggleFull() {
@@ -93,17 +75,17 @@ export function turnButton(b) {
   };
 }
 
-// help: mit tegyünk, ha a böngésző nem tudja; nélküle ilyenkor a gomb sem látszik.
-export function fullButtons(buttons, help) {
+// Ahol a böngésző nem tudja (iPhone), ott a gomb sem látszik.
+export function fullButtons(buttons) {
   const show = () => {
     const text = isFull() ? 'Kilépés a teljes képernyőből' : 'Teljes képernyő';
     for (const b of buttons) {
-      b.hidden = already || (!can && !help);
+      b.hidden = already || !can;
       b.classList.toggle('isFull', isFull());
       if (b.querySelector('svg')) { b.setAttribute('aria-label', text); b.title = text; } else b.textContent = text;
     }
   };
-  for (const b of buttons) b.addEventListener('click', () => (can ? toggleFull() : help()));
+  for (const b of buttons) b.addEventListener('click', toggleFull);
   for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) doc.addEventListener(ev, show);
   show();
 }
