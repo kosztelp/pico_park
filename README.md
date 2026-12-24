@@ -50,6 +50,13 @@ szobában 2–6 játékossal; aki előbb nyer 3 kört, az a bajnok. A felvillan�
 A csillagokért színek, kalapok és fénycsóvák nyílnak meg a „Lámpásom” menüben (`public/look.js`). Emote: a mosolygós ikon vagy a Q, közvetlenül az 1–8 billentyű
 (2. játékosnak a számbillentyűzet), kontrolleren LB és RB.
 
+## Beállítások
+
+A főmenüből és a szünetből is nyílik: a zene és a hangok ereje külön állítható, a képrázkódás és a részletes látvány kikapcsolható.
+A zenét a böngésző állítja elő (`public/audio.js`, világonként a `TUNES` táblából), nincs hozzá hangfájl. Ha a gép nem bírja, a játék magától kisebb felbontásra vált.
+
+A menükben a nyilak és a kontroller is léptet: A kiválaszt, B vissza.
+
 ## Szünet
 
 A jobb felső ikon, a P billentyű vagy a kontroller Start gombja. Szobában mindenkinél megáll a játék, és bármelyik játékos folytathatja.
@@ -118,6 +125,8 @@ Az Időfék néhány fejezetén ügyes időzítéssel a gomb nélkül is át leh
 - `public/shared/sim.js` – fizika és szabályok, 60 lépés/mp
 - `public/shared/solo.js` – az egyszemélyes mód trükkjei, fejezetei és pályái
 - `public/shared/maps.js` – a karakterekből kirakott egyszemélyes pályák
+- `public/audio.js`, `public/fx.js`, `public/scenery.js` – zene és hangok; por, szikra, rázkódás; a talaj rajza
+- `public/nav.js` – menük nyilakkal és kontrollerrel
 - `public/controllers.js`, `public/kontroller.html` – telefonos és rendes kontrollerek
 - `public/shared/score.js` – csillagok és célidők
 - `public/shared/custom.js`, `public/editor.js` – saját pályák kódja és a szerkesztő

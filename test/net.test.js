@@ -121,7 +121,7 @@ test('egymás ellen: körök, lökés, emote, kinézet, kilépés', async () => 
   const h = host('', { look: [6, 4, 2] });
   const { code } = await wait(() => h.room, 'szoba');
   const a = guest(code, { key: 'a', look: [6, 99, 'x'] }), b = guest(code, { key: 'b', look: [7, 1, 0] });
-  await wait(() => h.room.members.length === 3, 'belépés');
+  await wait(() => h.room.members.length === 3 && a.room && b.room, 'belépés');
   assert.deepEqual(h.room.members.map((m) => m.color).sort(), [0, 6, 7], 'foglalt szín helyett szabadot kap');
   assert.equal(a.room.members.find((m) => m.id === a.room.mine[0]).hat, 0);
   a.say({ t: 'look', s: 0, look: [6, 3, 1] });

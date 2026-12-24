@@ -11,6 +11,10 @@ import { editor } from './editor.js';
 import { drawQr } from './qr.js';
 import { stick } from './stick.js';
 import { controllers, isCode } from './controllers.js';
+import * as sfx from './audio.js';
+import * as fx from './fx.js';
+import { cover, groundFill, mist, vignette } from './scenery.js';
+import * as nav from './nav.js';
 import { guestSocket, hostSocket } from './net.js';
 
 const $ = (id) => document.getElementById(id);
@@ -145,10 +149,12 @@ function receive(m) {
 const parNow = () => (isVersus(levelIdx) ? 0 : levelIdx === CUSTOM ? customPar : parFor(alone(), levelIdx, size));
 let customPar;
 // A pálya végén: csillagok és rekord. whole: az elejétől játszotta-e.
+let levelAt = 0; // mikor kezdődött a pálya: ehhez igazodik a nyitókép
 let result = null, onlineFrom = null;
 function finish(save, key, ticks, falls, whole = true) {
   const time = Math.round(ticks / 6) / 10, par = parNow();
   if (levelIdx === CUSTOM) { save = customSave; key = 'pislak-palya-eredmeny'; }
+  chimed = 0;
   const before = starTotal();
   result = whole ? record(save, levelIdx === CUSTOM ? idOf(customNow()) : levelIdx, { time, falls, par }) : null;
   if (whole) store.set(key, JSON.stringify(save));
@@ -169,6 +175,9 @@ function setLevel(n, z) {
   winAt = 0;
   camX = 0;
   split = null;
+  levelAt = performance.now();
+  fx.reset();
+  after(false);
   $('lvName').textContent = own ? own.name : vs ? GAMES[vs.game].name : `${n + 1}. ${def.name}`;
   $('board').hidden = !vs;
   $('lvHint').hidden = false;
@@ -316,6 +325,25 @@ function leaveLocal(time = 0) {
   if (series) { $('versus').hidden = false; showUI(); return; }
   if (custom) workshop.done(back, custom, time, world.section); else openMenu(duo);
 }
+// A pálya végén: tovább, újra vagy vissza; ha senki nem nyúl hozzá, magától megy tovább.
+const AFTER = 110, AFTER_WAIT = 720; // lépésben
+function after(on) {
+  if ($('after').hidden === !on) return;
+  $('after').hidden = !on;
+  if (room) showUI();
+  if (on) $('afterNext').focus({ preventScroll: true });
+}
+function afterNext() {
+  if (!solo) return;
+  after(false);
+  const { duo, n, custom, whole, world } = solo;
+  if (custom) { leaveLocal(whole ? Math.round(world.time / 6) / 10 : 0); return; }
+  if (levels()[n + 1]) { startLocal(duo, n + 1); return; }
+  stopLocal();
+  openMenu(duo);
+  toast('Ég a fény minden toronyban. Végigvittétek a játékot!', 8000);
+}
+function afterAgain() { if (solo) { const { duo, n, custom, back } = solo; after(false); startLocal(duo, n, 0, 0, 0, custom, back); } }
 function localFrame(now) {
   // Álló telefonon az elforgatásra várunk, addig áll a játék.
   const dt = document.hidden || mustTurn() || room.paused ? 0 : Math.min(100, now - solo.last);
@@ -349,17 +377,16 @@ function localFrame(now) {
     if (w.won) {
       if (!solo.winTicks++) {
         winAt = now;
-        finish(saved[duo ? 'duo' : 'solo'], duo ? 'pislak-ketten' : 'pislak-egyedul', w.time, w.falls, solo.whole);
-        saveLocal();
+        const save = saved[duo ? 'duo' : 'solo'];
+        if (!solo.custom && levels()[n + 1]) Object.assign(save, { level: n + 1, section: 0, time: 0, falls: 0 }); // legközelebb a következővel folytatja
+        finish(save, duo ? 'pislak-ketten' : 'pislak-egyedul', w.time, w.falls, solo.whole);
       }
-      if (solo.winTicks > 300) {
-        if (solo.custom) { leaveLocal(solo.whole ? Math.round(w.time / 6) / 10 : 0); return null; }
-        if (levels()[n + 1]) { startLocal(duo, n + 1); return localFrame(now); }
-        stopLocal();
-        openMenu(duo);
-        toast('Ég a fény minden toronyban. Végigvittétek a játékot!', 8000);
-        return null;
-      }
+      if (solo.winTicks === AFTER) after(true);
+      const jump = (controllers.bits(0) | controllers.bits(1)) & JUMP; // telefonos kontrollerről is tovább lehet menni
+      if (solo.winTicks > AFTER + 40 && jump && !solo.jump) { afterNext(); return null; }
+      solo.jump = jump;
+      if (solo.winTicks > AFTER) $('afterNext').textContent = `${solo.custom || !levels()[n + 1] ? 'Kész' : 'Tovább'} (${Math.max(1, Math.ceil((AFTER + AFTER_WAIT - solo.winTicks) / 60))})`;
+      if (solo.winTicks > AFTER + AFTER_WAIT) { afterNext(); return null; }
     }
     solo.prev = solo.cur;
     solo.cur = w.snapshot();
@@ -384,31 +411,34 @@ function openMenu(duo) {
   const p = saved[duo ? 'duo' : 'solo'];
   const sum = (from, to) => list.slice(from, to).reduce((a, _, i) => a + count(p.stars[from + i] || 0), 0);
   $('menuTitle').textContent = duo ? 'Ketten' : 'Egyedül';
-  $('menuStars').textContent = `${sum(0)} csillag a ${list.length * 3}-ból. Egy pályán háromért: érj végig, legfeljebb ${MAX_FALLS} bukással, és a célidőn belül. Külön nekifutásból is összeszedheted.`;
+  $('menuStars').innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.2 6.7.8-5 4.6 1.4 6.7-6-3.4-6 3.4 1.4-6.7-5-4.6 6.7-.8z"/></svg>${sum(0)} / ${list.length * 3}`;
+  $('menuStars').title = `Pályánként három csillag jár: ha végigérsz, ha legfeljebb ${MAX_FALLS} bukással, és ha célidőn belül.`;
   $('menuLead').textContent = !duo ? 'Nincs, aki segítsen. Csak az árnyékod, az ikred és a feje tetejére állt világ.'
-    : coarse.matches ? 'Az egyik játékos az érintőgombokkal játszik, a másiknak kontroller vagy egy másik telefon kell.'
-      : '1. játékos: A, D, W, felvillanás E, vissza a mécseshez R. 2. játékos: nyilak, felvillanás pont, vissza a mécseshez kötőjel.';
+    : coarse.matches ? 'Az egyik játékos az érintőgombokkal játszik, a másiknak kontroller vagy egy másik telefon kell.' : 'Az 1. játékos az A, D, W gombokkal, a 2. a nyilakkal mozog.';
   const at = list[p.level] ? p.level : 0;
   const inside = list[at].sections[p.section] && p.section > 0;
   $('soloGo').textContent = p.level === undefined ? 'Kezdés' : `Folytatás: ${at + 1}. pálya, ${(inside ? p.section : 0) + 1}. fejezet`;
   $('soloGo').onclick = () => { audio(); startLocal(duo, at, inside ? p.section : 0, inside ? p.time || 0 : 0, inside ? p.falls || 0 : 0); };
-  $('soloList').replaceChildren(...worlds.flatMap((name, k) => {
-    const h = document.createElement('h3'), box = document.createElement('div');
-    const got = document.createElement('small');
-    got.textContent = `${sum(k * per, k * per + per)}/${per * 3}`;
-    h.append(name, got);
-    list.slice(k * per, k * per + per).forEach((l, i) => {
-      const n = k * per + i, b = document.createElement('button'), t = document.createElement('small');
+  const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
+  let current = null;
+  $('soloList').replaceChildren(...worlds.map((name, k) => {
+    const pic = el('canvas'), src = banner((duo ? COOP_THEMES : SOLO_THEMES)[k]), got = sum(k * per, k * per + per);
+    pic.width = src.width; pic.height = src.height;
+    pic.getContext('2d').drawImage(src, 0, 0);
+    const head = el('header', '', pic, el('h3', '', name), el('small', got === per * 3 ? 'full' : '', `★ ${got}/${per * 3}`));
+    const box = el('div', 'tiles', ...list.slice(k * per, k * per + per).map((l, i) => {
+      const n = k * per + i, best = p.best[n], done = p.stars[n] & FINISHED;
+      const b = el('button', done ? 'done' : '', el('b', '', String(n + 1)), el('span', '', l.name), starRow(p.stars[n] || 0), el('small', '', best !== undefined ? clockText(best, true) : `${l.sections.length} fejezet`));
       b.type = 'button';
-      b.append(`${n + 1}. ${l.name}`, t);
-      if (p.best[n] !== undefined) t.append(clockText(p.best[n], true));
-      t.append(starRow(p.stars[n] || 0));
       b.title = `Célidő: ${clockText(parFor(!duo, n))}`;
+      if (n === at) { b.classList.add('now'); current = b; }
       b.onclick = () => { audio(); startLocal(duo, n); };
-      box.append(b);
-    });
-    return [h, box];
+      return b;
+    }));
+    box.style.setProperty('--n', duo ? 3 : 4);
+    return el('section', 'world', head, box);
   }));
+  if (at) current?.scrollIntoView({ block: 'center' }); else $('soloMenu').scrollTop = 0;
 }
 
 
@@ -422,7 +452,7 @@ function toast(text, ms = 4000) {
 }
 
 function showUI() {
-  const overlay = !$('soloMenu').hidden || !$('ctrl').hidden || !$('shop').hidden || !$('edit').hidden || !$('help').hidden || !$('versus').hidden || !$('look').hidden;
+  const overlay = !$('soloMenu').hidden || !$('ctrl').hidden || !$('shop').hidden || !$('edit').hidden || !$('help').hidden || !$('versus').hidden || !$('look').hidden || !$('settings').hidden;
   if (room) $('online').hidden = true;
   $('home').hidden = !!room || overlay || !$('online').hidden;
   $('menuFull').classList.toggle('away', !!room?.playing || !$('edit').hidden);
@@ -437,7 +467,8 @@ function showUI() {
   $('quit').hidden = !room || !!room.solo;
   $('emoteBtn').hidden = !room?.mine.length || alone();
   if (!room?.playing || paused) openEmotes(false);
-  $('touch').hidden = $('padStyle').hidden = !room?.playing || (!coarse.matches && !isPad()) || room.role === 'view';
+  $('padStyle').hidden = !coarse.matches && !isPad();
+  $('touch').hidden = !room?.playing || !$('after').hidden || (!coarse.matches && !isPad()) || room.role === 'view';
   document.body.classList.toggle('pad', isPad());
   $('mute').hidden = isPad();
   $('follow').hidden = !room || room.role !== 'view' || room.members.length < 2;
@@ -719,6 +750,9 @@ const pause = (on) => { if (room?.playing) send({ t: 'pause', on }); };
 $('pauseBtn').onclick = (e) => { e.currentTarget.blur(); pause(true); };
 $('resume').onclick = () => pause(false);
 $('quit').onclick = () => $('leave').click();
+$('afterNext').onclick = afterNext;
+$('afterAgain').onclick = afterAgain;
+$('afterMenu').onclick = () => { after(false); if (solo) leaveLocal(solo.custom && solo.whole ? Math.round(solo.world.time / 6) / 10 : 0); };
 $('toLobby').onclick = () => send({ t: 'lobby' });
 function leaveRoom() {
   if (p2p && ws) { ws.onclose = ws.onmessage = null; ws.close(); ws = null; hosted.set(''); }
@@ -752,6 +786,20 @@ function updateInput() {
     if (held[s] !== sent[s]) { sent[s] = held[s]; send({ t: 'input', s, b: held[s] }); }
   }
 }
+const inMenu = () => !room?.playing || room.paused || !$('after').hidden || !$('settings').hidden;
+const DIRS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+addEventListener('keydown', (e) => {
+  if (!inMenu() || workshop.open || e.ctrlKey || e.metaKey || e.altKey) return;
+  const typing = /^(text|)$/.test(e.target.type ?? 'x') && e.target.tagName === 'INPUT', dir = DIRS[e.code];
+  if (e.code === 'Escape' && !room?.paused) nav.back();
+  if (e.code === 'Escape' && !$('settings').hidden) { $('settings').hidden = true; showUI(); e.stopImmediatePropagation(); return; }
+  if (!dir || (typing && dir[0]) || e.target.tagName === 'SELECT' || (e.target.type === 'range' && dir[0])) return;
+  e.preventDefault();
+  nav.move(...dir);
+});
+addEventListener('pointerdown', () => document.documentElement.classList.remove('keys'));
+controllers.on.inMenu = () => inMenu() && !workshop.open;
+controllers.on.menu = (what) => { if (what === 'ok') nav.press(); else if (what === 'back') { if (room?.paused && $('settings').hidden) pause(false); else nav.back(); } else nav.move(...DIRS[what]); };
 addEventListener('keydown', (e) => {
   if (!room?.playing || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.code in WASD || e.code in ARROWS) {
@@ -847,57 +895,36 @@ document.querySelectorAll('.openLook').forEach((b) => { b.onclick = () => { audi
 $('lookBack').onclick = () => { $('look').hidden = true; showUI(); };
 
 // ---------- hang ----------
-let ac, muted = store.get('pislak-nema') === '1';
-const setMuteLabel = () => { $('mute').textContent = muted ? 'Hang be' : 'Hang ki'; };
-setMuteLabel();
-$('mute').onclick = (e) => { muted = !muted; store.set('pislak-nema', muted ? '1' : '0'); setMuteLabel(); e.target.blur(); };
-function audio() { try { ac ??= new AudioContext(); ac.resume(); } catch { /* nincs hang */ } }
-function note(f, at, len, type = 'triangle', vol = 0.12, to = f) {
-  const o = ac.createOscillator(), v = ac.createGain(), t = ac.currentTime + at;
-  o.type = type;
-  o.frequency.setValueAtTime(f, t);
-  o.frequency.exponentialRampToValueAtTime(to, t + len);
-  v.gain.setValueAtTime(vol, t);
-  v.gain.exponentialRampToValueAtTime(0.001, t + len);
-  o.connect(v).connect(ac.destination);
-  o.start(t);
-  o.stop(t + len);
+const settings = { music: 0.6, sfx: 0.8, muted: store.get('pislak-nema') === '1', shake: !matchMedia('(prefers-reduced-motion: reduce)').matches, rich: true, ...load('pislak-beallitas') };
+const audio = () => sfx.wake();
+function applySettings(keep = true) {
+  sfx.setVolume(settings);
+  fx.setFx(settings);
+  if (keep) store.set('pislak-beallitas', JSON.stringify(settings));
+  $('mute').textContent = settings.muted ? 'Hang be' : 'Hang ki';
+  for (const k of ['music', 'sfx']) { $(`set-${k}`).value = settings[k] * 100; $(`out-${k}`).textContent = settings.muted ? 'néma' : `${Math.round(settings[k] * 100)}%`; }
+  for (const k of ['shake', 'rich', 'muted']) $(`set-${k}`).checked = settings[k];
 }
-function sound(name) {
-  if (!ac || muted || isPad()) return; // a hang a nézőképernyőn szól
-  if (name === 'jump') note(230, 0, 0.12, 'triangle', 0.07, 390);
-  if (name === 'flip') note(300, 0, 0.2, 'triangle', 0.09, 620);
-  if (name === 'swap') { note(500, 0, 0.12, 'triangle', 0.09, 900); note(900, 0.08, 0.14, 'triangle', 0.08, 500); }
-  if (name === 'boing') note(170, 0, 0.3, 'triangle', 0.12, 620);
-  if (name === 'portal') note(700, 0, 0.35, 'sine', 0.09, 180);
-  if (name === 'small') note(420, 0, 0.18, 'triangle', 0.08, 900);
-  if (name === 'big') note(600, 0, 0.22, 'triangle', 0.09, 220);
-  if (name === 'bubble') note(500, 0, 0.16, 'sine', 0.09, 760);
-  if (name === 'pop') note(900, 0, 0.07, 'square', 0.04, 300);
-  if (name === 'boom') { note(120, 0, 0.35, 'sawtooth', 0.12, 40); note(300, 0.02, 0.3, 'triangle', 0.09, 900); }
-  if (name === 'mirror') note(1200, 0, 0.12, 'triangle', 0.07, 1600);
-  if (name === 'chime') [880, 1175, 1568].forEach((f, i) => note(f, i * 0.07, 0.4, 'sine', 0.08));
-  if (name === 'trap') { note(300, 0, 0.08, 'square', 0.06, 180); note(520, 0.1, 0.25); }
-  if (name === 'moth') note(90, 0, 0.6, 'sawtooth', 0.07, 150);
-  if (name === 'thud') note(80, 0, 0.3, 'sine', 0.2, 35);
-  if (name === 'freeze') note(1300, 0, 0.35, 'sine', 0.07, 1250);
-  if (name === 'rec') note(660, 0, 0.12, 'square', 0.03);
-  if (name === 'snap') note(900, 0, 0.3, 'sine', 0.1, 220);
-  if (name === 'splash') note(300, 0, 0.35, 'sine', 0.14, 60);
-  if (name === 'flare') note(880, 0, 0.25, 'sine', 0.08, 1100);
-  if (name === 'ember') { note(520, 0, 0.18); note(780, 0.09, 0.3); }
-  if (name === 'drum1') note(150, 0, 0.18, 'sine', 0.2, 90);
-  if (name === 'drum2') note(240, 0, 0.18, 'sine', 0.2, 150);
-  if (name === 'wrong') note(200, 0, 0.3, 'sawtooth', 0.05, 110);
-  if (name === 'section') [440, 554, 659].forEach((f, i) => note(f, i * 0.1, 0.3));
-  if (name === 'lit') [392, 494, 587].forEach((f) => note(f, 0, 0.9, 'sine', 0.09));
-  if (name === 'emote') note(620, 0, 0.09, 'triangle', 0.08, 820);
-  if (name === 'shove') note(260, 0, 0.16, 'square', 0.05, 90);
-  if (name === 'steal') { note(740, 0, 0.1, 'triangle', 0.1, 990); note(990, 0.08, 0.14, 'triangle', 0.1); }
-  if (name === 'out') note(330, 0, 0.5, 'sawtooth', 0.05, 80);
-  if (name === 'tick') note(520, 0, 0.09, 'triangle', 0.1);
-  if (name === 'go') note(1040, 0, 0.35, 'triangle', 0.12);
-  if (name === 'win') [392, 440, 587, 740, 880].forEach((f, i) => note(f, i * 0.13, 0.5));
+for (const k of ['music', 'sfx']) {
+  $(`set-${k}`).oninput = (e) => { audio(); settings[k] = e.target.value / 100; settings.muted = false; applySettings(); };
+  $(`set-${k}`).onchange = () => { if (k === 'sfx') sound('ember'); };
+}
+for (const k of ['shake', 'rich', 'muted']) $(`set-${k}`).onchange = (e) => { audio(); settings[k] = e.target.checked; applySettings(); };
+$('mute').onclick = (e) => { audio(); settings.muted = !settings.muted; applySettings(); e.target.blur(); };
+document.querySelectorAll('.openSettings').forEach((b) => { b.onclick = () => { audio(); $('settings').hidden = false; showUI(); }; });
+$('settingsBack').onclick = () => { $('settings').hidden = true; showUI(); };
+applySettings(false);
+// A hang a nézőképernyőn szól, a kontrolleren nem.
+function sound(name) { if (!isPad()) { sfx.play(name); fx.cue(name); } }
+// A böngésző csak érintés vagy gombnyomás után enged hangot.
+for (const e of ['pointerdown', 'keydown']) addEventListener(e, audio, { capture: true, passive: true });
+document.addEventListener('click', (e) => { if (e.target.closest('button') && !e.target.closest('#touch')) sfx.play('click'); });
+// Mennyire feszült a helyzet: ehhez igazodik a zene.
+function tension(s) {
+  if (!s || s.w) return 0;
+  if (s.vs) return 0.7;
+  if (s.mo && !['alszik', 'legyőzve'].includes(s.mo[2])) return 1;
+  return s.ch || s.fl !== undefined ? 1 : 0;
 }
 
 // ---------- rajzolás ----------
@@ -977,7 +1004,22 @@ const THEMES = {
 };
 const COOP_THEMES = ['alkony', 'erdo', 'parazs', 'delibab', 'ejfel', 'vasar', 'jeg', 'ora', 'tenger', 'csillag', 'tukor', 'felho', 'moly'];
 const SOLO_THEMES = ['alkony', 'delibab', 'ejfel', 'parazs', 'erdo', 'ketvilag', 'kert', 'fu', 'ora', 'csillag', 'felho', 'moly'];
-const palette = () => THEMES[level?.theme || (alone() ? SOLO_THEMES[Math.floor(levelIdx / 4)] : COOP_THEMES[Math.floor(levelIdx / 6)]) || 'alkony'];
+const themeName = () => { const t = level?.theme || (alone() ? SOLO_THEMES[Math.floor(levelIdx / 4)] : COOP_THEMES[Math.floor(levelIdx / 6)]); return THEMES[t] ? t : 'alkony'; };
+const palette = () => THEMES[themeName()];
+// Egy világ képe a pályaválasztóhoz.
+const banners = new Map();
+function banner(theme) {
+  if (!banners.has(theme)) {
+    const c = document.createElement('canvas'), old = [g, level, camX, camY];
+    c.width = 1200; c.height = 260;
+    g = c.getContext('2d');
+    level = { theme }; camX = 300; camY = 0;
+    backdrop(1200, 260, 4000, 0, { ph: 0, p: [], mv: [] });
+    [g, level, camX, camY] = old;
+    banners.set(theme, c);
+  }
+  return banners.get(theme);
+}
 
 const disc = (x, y, r, fill) => { g.fillStyle = fill; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
 function gear(x, y, r, teeth, turn, fill) {
@@ -1194,6 +1236,7 @@ function backdrop(vw, vh, now, lit, s) {
     }
     g.lineTo(vw, vh);
     g.fill();
+    if (settings.rich) mist(g, pal, vw, vh, vh * y - amp, k);
     if (k === 1) { g.save(); g.translate(0, up * 0.12); SCENES[pal.kind](vw, vh, now, s); g.restore(); }
   });
 }
@@ -1325,6 +1368,7 @@ function followY(cam, y, vh, s) {
 }
 
 function drawWorld(s, now, vw, vh) {
+  fx.update(s, level, `${levelIdx}:${size}`, now, palette().moss, sound);
   const own = s.p.filter((p) => followed.includes(p[0])), mine = own.length || !s.vs ? own : s.p; // aki kiesett, a többieket nézi
   let at = (alone() ? s.p : mine).map((p) => ({ id: p[0], x: p[1] + PW / 2, y: p[2] })).sort((a, b) => a.x - b.x);
   const mean = (k) => at.reduce((a, p) => a + p[k], 0) / at.length;
@@ -1357,6 +1401,7 @@ function drawWorld(s, now, vw, vh) {
     if (at.length) { camX = follow(camX, mean('x'), vw); camY = followY(camY, mean('y'), vh, s); }
     drawView(s, now, vw, vh);
   }
+  drawIntro(s, now, vw, vh);
   showClock(s);
   if (s.vs) drawVersus(s, now, vw, vh);
   else if (winAt) drawResult(now, vw, vh);
@@ -1419,9 +1464,10 @@ function star(x, y, r, fill, stroke) {
   g.strokeStyle = stroke; g.lineWidth = r * 0.14; g.stroke();
 }
 // A pálya végi összegzés: a csillagok egymás után ugranak be.
+let chimed = 0; // melyik csillag szólalt már meg
 function drawResult(now, vw, vh) {
   const k = Math.min(1, vw / 760, vh / 430), cx = vw / 2, top = vh * 0.5 - 150 * k, own = levelIdx === CUSTOM, last = levelIdx + 1 >= levels().length;
-  text(own ? 'Ég a torony!' : last ? 'Ég az utolsó torony is!' : 'Ég a torony! Jön a következő.', cx, top, 44 * k, '#ffe3a1');
+  text(own ? 'Ég a torony!' : last ? 'Ég az utolsó torony is!' : 'Ég a torony!', cx, top, 44 * k, '#ffe3a1');
   if (!result) return;
   const { time, falls, par, mask, total, fresh, isBest, best } = result;
   rr(cx - 330 * k, top + 26 * k, 660 * k, (isBest || time > best ? 208 : 172) * k, 18 * k, '#14283ae8');
@@ -1430,6 +1476,7 @@ function drawResult(now, vw, vh) {
     const on = mask & bit, pop = age < 0 ? 0 : 1 + Math.max(0, 0.5 - age * 1.6);
     if (on && age > 0) glow(x, y, 80 * k, '#ffc25c', fresh & bit ? 0.6 : 0.25);
     star(x, y, 36 * k, '#1f3b4e', total & bit ? '#ffc25c' : '#4d7382'); // körvonal: korábban már megvolt
+    if (on && pop && !(chimed & bit)) { chimed |= bit; sound('star'); }
     if (on && pop) star(x, y, 36 * k * pop, '#ffc25c', '#ffe3a1');
     text(label, x, top + 164 * k, 23 * k, on ? '#f3ead8' : '#9fb4b8');
   });
@@ -1442,7 +1489,8 @@ function drawView(s, now, vw, vh) {
   const L = level, worldW = L.w * T;
   if (plain) { g.fillStyle = palette().sky[1]; g.fillRect(0, 0, vw, vh); } else backdrop(vw, vh, now, s.bc[0], s);
   g.save();
-  g.translate(-camX, -camY);
+  const [sx, sy] = plain ? [0, 0] : fx.shift(now);
+  g.translate(-camX + sx, -camY + sy);
   g.fillStyle = palette().ground;
   g.fillRect(-1000, camY, 1000, vh);
   g.fillRect(worldW, camY, 1000, vh);
@@ -1510,8 +1558,8 @@ function drawView(s, now, vw, vh) {
   });
   L.gates.forEach((d, i) => {
     if (!seen(d.x, d.w)) return;
-    const open = s.g[i] === '1', h = open ? 10 : d.h * T;
-    const y = open && d.low ? (d.y + d.h) * T - h : d.y * T; // az alacsony kapu lesüllyed
+    const open = s.g[i] === '1', far = plain ? +open : fx.gateOpen(i, open), h = d.h * T + (10 - d.h * T) * far;
+    const y = d.low ? (d.y + d.h) * T - h : d.y * T; // az alacsony kapu lesüllyed
     rr(d.x * T, y, d.w * T, h, 3, d.tint || (d.on ? '#d0705c' : '#c99a4a'));
     g.fillStyle = d.tint ? '#00000040' : d.on ? '#9c4a42' : '#8d6730';
     for (let k = 12; k < h - 6; k += 20) g.fillRect(d.x * T + 5, y + k, d.w * T - 10, 5);
@@ -1529,13 +1577,13 @@ function drawView(s, now, vw, vh) {
     g.strokeStyle = '#6f4631'; g.lineWidth = 4; g.strokeRect(x + 7, y + 7, w - 14, h - 14);
     text(`${n}/${need}`, x + w / 2, y + h / 2 + 8, 22, n >= need ? '#ffe3a1' : '#f3ead8');
   });
-  const moss = palette().moss;
+  const moss = palette().moss, soil = settings.rich && !plain ? groundFill(g, palette()) : palette().ground;
   for (const [x, y, w, h] of L.solids) {
     if (!seen(x, w)) continue;
     const bottom = y + h >= 22 ? Math.max(h * T, camY + vh - y * T) : h * T;
-    g.fillStyle = palette().ground; g.fillRect(x * T, y ? y * T : Math.min(0, camY), w * T, y ? bottom : bottom - Math.min(0, camY));
+    g.fillStyle = soil; g.fillRect(x * T, y ? y * T : Math.min(0, camY), w * T, y ? bottom : bottom - Math.min(0, camY));
     if (y === 0 && w > 1) { g.fillStyle = moss; g.fillRect(x * T, h * T - 6, w * T, 6); } // plafon
-    if (y > 0) { g.fillStyle = moss; g.fillRect(x * T, y * T, w * T, 6); }
+    if (y > 0) cover(g, palette(), x * T, y * T, w * T, camX - 20, camX + vw + 20, now);
   }
   const big = { g, L, s, now, seen, glow, rr, text, camY, vh, turnR: TURN_R, mine: (id) => followed.includes(id) || alone(), lamp: (id) => COLORS[room?.members.find((m) => m.id === id)?.color ?? 0] };
   drawTops(now, seen);
@@ -1591,7 +1639,13 @@ function drawView(s, now, vw, vh) {
     for (const d of [-5, 5]) g.fillRect(x + PW / 2 + d + face * 4 - 1.5, y + 17, 3.5, 5);
     g.globalAlpha = 1;
   });
-  for (const p of s.p) if (!s.gu?.some((o) => o[1] === p[0])) drawPlayer(p, room?.members.find((m) => m.id === p[0]), now, !!room && followed.includes(p[0]));
+  for (const p of s.p) {
+    if (s.gu?.some((o) => o[1] === p[0])) continue;
+    const k = plain ? null : fx.pose(p[0], now), cx = p[1] + PW / 2, feet = p[2] + (p[6] ? 0 : PH * (p[7] ? SMALL : 1));
+    if (k) { g.save(); g.translate(cx, feet); g.scale(...k); g.translate(-cx, -feet); }
+    drawPlayer(p, room?.members.find((m) => m.id === p[0]), now, !!room && followed.includes(p[0]));
+    if (k) g.restore();
+  }
   bigFront(big);
   s.e.forEach((e, i) => { if (!e[2]) drawEmber(e[0], e[1] + (e[3] ? 0 : Math.sin(now / 350) * 3), now, L.embers[i].heavy); });
   for (const [x, y, w, h] of L.water) {
@@ -1620,13 +1674,14 @@ function drawView(s, now, vw, vh) {
       if (Math.sin(now / 700 + k * 3) > -0.7) { disc(x, y, 5, '#ff5a6a'); disc(x + 16, y, 5, '#ff5a6a'); }
     }
   }
+  if (!plain) { fx.draw(g, camX - 20, camY - 20, camX + vw + 20, camY + vh + 20); teach(s, now); }
   if (s.vs) drawArena(s, now, vw, vh);
   g.restore();
   if (here.dark && !s.w) {
     drawDark(s, now, vw, vh, L);
     g.save(); g.translate(-camX, -camY); bigGleam(big); g.restore();
   }
-  if (!plain) drawEmotes(s, now, vw, vh);
+  if (!plain) { if (settings.rich) vignette(g, vw, vh); drawEmotes(s, now, vw, vh); }
 }
 
 // Versus: az emelkedő víz, a forró parázs ideje, és hogy merre van a parázs, ha kilóg a képből.
@@ -1796,9 +1851,10 @@ function drawTitle(now, vw, vh) {
   if (!room?.playing) level = null;
   camX = 0;
   backdrop(vw, vh, now, 0);
-  const gy = vh - 96, x0 = vw < 700 ? vw * 0.42 : Math.max(vw * 0.66, 420);
-  g.fillStyle = palette().ground; g.fillRect(0, gy, vw, 96);
-  g.fillStyle = '#5d9a86'; g.fillRect(0, gy, vw, 6);
+  // Álló telefonon a jelenet felül van, a menü alatta.
+  const tall = vh > vw && !$('home').hidden, gy = tall ? vh * 0.21 : vh - 96, x0 = vh > vw ? vw * 0.42 : Math.max(vw * 0.66, 420);
+  g.fillStyle = groundFill(g, palette()); g.fillRect(0, gy, vw, vh - gy);
+  cover(g, palette(), 0, gy, vw, 0, vw, now);
   drawBeacon(x0 + 170, gy, [[], []], 0, now);
   const n = room ? room.members.length : 4;
   for (let i = 0; i < n; i++) {
@@ -1809,14 +1865,65 @@ function drawTitle(now, vw, vh) {
   }
 }
 
+// Az első fejezetben a figura fölött látszik, mivel mozog és ugrik, amíg ki nem próbálta.
+const learned = new Map();
+function teach(s, now) {
+  if (levelIdx !== 0 || s.c !== 0 || s.w || coarse.matches || controllers.devices.length || room?.role === 'view') return;
+  room?.mine.forEach((id, i) => {
+    const p = s.p.find((q) => q[0] === id), l = learned.get(id) || { walk: 0, jump: 0 };
+    if (!p) return;
+    if (p[5]) l.walk++;
+    if (!p[4] && now - levelAt > 1200 && held[i] & JUMP) l.jump++;
+    learned.set(id, l);
+    const keys = l.walk < 25 ? [['A', 'D'], ['←', '→']][i] : l.jump < 3 ? [['W'], ['↑']][i] : null;
+    if (!keys) return;
+    const y = p[2] - 62 - i * 46 + Math.sin(now / 260) * 3, x0 = p[1] + PW / 2 - (keys.length * 38 - 6) / 2;
+    keys.forEach((k, j) => {
+      rr(x0 + j * 38, y + 3, 32, 32, 8, '#0b1722'); rr(x0 + j * 38, y, 32, 31, 8, '#f3ead8');
+      g.fillStyle = '#14283a'; g.font = '800 19px Baloo, sans-serif'; g.textAlign = 'center'; g.fillText(k, x0 + j * 38 + 16, y + 22);
+    });
+  });
+}
+// Pályakezdés: a kép a játékosok köré nyílik ki, közben megjelenik a világ és a pálya neve.
+function drawIntro(s, now, vw, vh) {
+  const age = now - levelAt;
+  if (age < 650 && settings.rich) {
+    const own = s.p.find((p) => followed.includes(p[0])) || s.p[0], x = own ? own[1] + PW / 2 - camX : vw / 2, y = own ? own[2] - camY : vh / 2;
+    g.fillStyle = '#0b1722'; g.beginPath(); g.rect(0, 0, vw, vh); g.arc(x, y, Math.hypot(vw, vh) * (age / 650) ** 2, 0, 7, true); g.fill();
+  }
+  if (age > 2600 || s.vs || levelIdx < 0) return;
+  g.globalAlpha = Math.min(1, age / 300, (2600 - age) / 500);
+  const world = (alone() ? SOLO_WORLDS : WORLDS)[Math.floor(levelIdx / (alone() ? 4 : 6))], k = Math.min(1, vw / 700);
+  text(world, vw / 2, vh * 0.36 - 44 * k, 24 * k, '#ffe3a1');
+  text(levels()[levelIdx].name, vw / 2, vh * 0.36 + 8 * k, 56 * k, '#fff');
+  g.globalAlpha = 1;
+}
+// Ha a gép nem bírja, kisebb felbontással rajzolunk; ha az nem segít (pl. energiatakarékos 30 kép/mp), visszaállunk.
+const quality = { cap: 2, sum: 0, n: 0, slow: 0, fixed: false, last: 0 };
+function measure(now) {
+  const q = quality, dt = now - q.last;
+  q.last = now;
+  if (q.fixed || dt > 250 || dt <= 0) { if (dt > 250) q.sum = q.n = 0; return; }
+  q.sum += dt;
+  if (++q.n < 150) return;
+  const mean = q.sum / q.n;
+  q.sum = q.n = 0;
+  if (q.slow && mean > q.slow * 0.88) { q.cap = Math.min(2, q.cap + 0.5); q.fixed = true; return; }
+  if (mean > 23 && Math.min(q.cap, devicePixelRatio || 1) > 1) { q.slow = mean; q.cap = Math.min(q.cap, devicePixelRatio || 1) - 0.5; } else q.slow = 0;
+}
+
 let zoom = 0;
 function frame() {
   controllers.poll();
-  const now = performance.now(), dpr = Math.min(2, devicePixelRatio || 1);
+  const now = performance.now();
+  measure(now);
+  const dpr = Math.min(quality.cap, devicePixelRatio || 1);
   updateTurn(!!room?.playing && !isPad() && !workshop.open);
   const [w, h] = turned() ? [innerHeight, innerWidth] : [innerWidth, innerHeight];
   const W = Math.round(w * dpr), H = Math.round(h * dpr);
   if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+  document.body.classList.toggle('won', !!room?.playing && !!winAt);
+  sfx.music(isPad() ? '' : room?.playing && level ? themeName() : 'menu', tension(solo ? solo.cur : room?.playing ? buf.at(-1) : null), !!room?.paused);
   if (workshop.open) { workshop.frame(now, W, H, dpr); requestAnimationFrame(frame); return; }
   // Telefonon közelebb megyünk, hogy ne legyen minden apró.
   let near = coarse.matches && room?.playing ? (isVersus(levelIdx) ? 0.64 : 0.75) * dpr : 0;

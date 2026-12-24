@@ -117,6 +117,12 @@ export const controllers = {
       let d = this.devices.find((o) => !o.phone && o.index === p.index);
       if (!d) { d = { index: p.index, name: `${p.index + 1}. kontroller`, bits: 0, was: {} }; this.add(d); }
       const left = x < -0.4 || on(14), right = x > 0.4 || on(15);
+      // Menüben a kontroller a gombok között lép.
+      const y = p.axes[1] || 0, menu = this.on.inMenu?.();
+      for (const [name, now] of [['ArrowLeft', left], ['ArrowRight', right], ['ArrowUp', y < -0.5 || on(12)], ['ArrowDown', y > 0.5 || on(13)], ['ok', on(0)], ['back', on(1)]]) {
+        if (menu && now && !d.was[`m${name}`]) this.on.menu?.(name);
+        d.was[`m${name}`] = now;
+      }
       this.press(d, (left && !right ? LEFT : 0) | (right && !left ? RIGHT : 0) | (on(0) || on(1) ? JUMP : 0));
       for (const [name, now] of [['flare', on(2) || on(3)], ['respawn', on(8)], ['pause', on(9)], ['emote1', on(4)], ['emote4', on(5)]]) {
         if (now && !d.was[name]) this.on.action?.(name.replace(/\d/, ''), d.slot, +name.slice(5) || undefined);
