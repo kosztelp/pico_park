@@ -23,8 +23,16 @@
 //   seesaws: [x, y, w]   libikóka, két 2 széles véggel
 //   movers:  {x, y, w, dx, dy, period, phase}   mozgó palló     saws: {x, y, r, dx, dy, period, phase}   fűrész
 //   portals: {x, y, to: [x, y], on}   1×2-es kapu     lifts pan: azonos pan = egy mérleg két serpenyője
+//   planks:  [x, y, w]   deszka, alulról át lehet ugrani rajta
+//   beams:   {x, y, dx, dy}   fénysugár     mirrors: {x, y, turn}   0 = '/', 1 = '\\'     eyes: {id, x, y, latch, dark}   dark = árnyékra nyílik
+//   guns:    {x, y, a, b, period, v}   ágyú, a szöge fokban (a és b közt leng)     bubbles: {x, y, to, period, phase}
+//   imps:    {x, y}   árnymanó, plates imp: true = csapda     crystals: {x, y}   a Nagy Moly kristályai
+//   movers ring: ekkora sugarú körön jár     gates all: minden kapcsoló kell     tall: ennyivel nyúlik a kép teteje fölé
+//   rope: kötél hossza a szomszéd játékosok közt     flood: {v, w, to}   emelkedő ár
 //   statue (blocks): szobor, amivel helyet lehet cserélni
 // Az első paraméter mindig a létszám (n), hogy a tornyok magassága ahhoz igazodjon.
+
+import { BIG_SECTIONS, BIG_LEVELS, BIG_WORLDS, MORE } from './big.js';
 
 const G = 19;
 const floor = (x, w) => [x, G, w, 3];
@@ -420,7 +428,9 @@ export const SECTIONS = {
   },
 };
 
-// [név, ...hat fejezet]; egy fejezet: [típus, ...paraméterek]
+Object.assign(SECTIONS, BIG_SECTIONS);
+
+// [név, ...hat fejezet] (a MORE még kettőt tesz hozzá); egy fejezet: [típus, ...paraméterek]
 export const LEVELS = [
   // I. Alkony
   ['Első szikra', ['toronykapu', 1], ['valto', 1], ['szikla'], ['fenyhid', 5], ['lift', 6, 1], ['oszlopok', 3, 4, 2]],
@@ -492,14 +502,14 @@ export const LEVELS = [
   ['Fogy a fény', ['futas', 7, 3], ['helycsere', 3, { dark: true }], ['oszlopok', 6, 2.5, 6, { grav: 0.45, dark: true }], ['merleg', 6], ['valtofeny', 7, 2], ['futas', 8, 1]],
   ['Üstökös', ['furesz', 6, 120], ['futas', 8, 4], ['valtofeny', 7, 2, { dark: true }], ['trambulin', 6, 4, 5], ['helycsere', 5], ['jeg', 6, 3, 3.5]],
   ['A csillagok tornya', ['helycsere', 5], ['oszlopok', 8, 2.5, 6, { grav: 0.45 }], ['portalok', 2, 0, 1, 2], ['libikoka', 3], ['valtofeny', 9, 2], ['futas', 10, 2]],
-].map(([name, ...sections]) => ({ name, sections }));
+].map(([name, ...sections], i) => ({ name, sections: [...sections, ...(MORE[i] || [])] })).concat(BIG_LEVELS.map(([name, ...sections]) => ({ name, sections })));
 
-export const WORLDS = ['Alkony', 'Erdő', 'Parázs', 'Délibáb', 'Éjfél', 'Vásár', 'Jégmező', 'Óramű', 'Mélytenger', 'Csillagköz'];
+export const WORLDS = ['Alkony', 'Erdő', 'Parázs', 'Délibáb', 'Éjfél', 'Vásár', 'Jégmező', 'Óramű', 'Mélytenger', 'Csillagköz', ...BIG_WORLDS];
 
-// A fejezet végére írt {dark, chase, grav, hint} módosítók különválasztása.
+// A fejezet végére írt {dark, chase, grav, rope, hint} módosítók különválasztása.
 // dark: sötét van; chase: üldöző sötétség sebessége (px/lépés); grav: gravitáció szorzója
 export function split(all) {
-  const last = all.at(-1), is = last && typeof last === 'object' && ['dark', 'chase', 'grav', 'hint'].some((k) => k in last);
+  const last = all.at(-1), is = last && typeof last === 'object' && ['dark', 'chase', 'grav', 'hint', 'rope'].some((k) => k in last);
   return is ? { args: all.slice(0, -1), mods: last } : { args: all, mods: {} };
 }
 
@@ -511,12 +521,14 @@ export function buildLevel(level, size) {
     gates: [], blocks: [], lights: [], crumbles: [], lifts: [],
     shy: [], hidden: [], winds: [], seqs: [], thorns: [],
     flips: [], curtains: [], stones: [], webs: [], belts: [], ice: [], fans: [], seesaws: [], pads: [], movers: [], saws: [], portals: [],
+    planks: [], beams: [], mirrors: [], eyes: [], guns: [], bubbles: [], imps: [], crystals: [], tall: 0,
   };
+  let above = 0; // milyen magasra nyúlt az előző fejezet
   level.sections.forEach(([type, ...all], i) => {
     const { args, mods } = split(all);
     const def = (level.defs || SECTIONS)[type], s = def.make(n, ...args), x = L.w, last = i === level.sections.length - 1;
     const id = (v) => `${i}:${v}`;
-    for (const key of ['solids', 'water', 'lights', 'crumbles', 'shy', 'hidden', 'winds', 'thorns', 'flips', 'curtains', 'stones', 'webs', 'belts', 'ice', 'fans', 'seesaws']) {
+    for (const key of ['solids', 'water', 'lights', 'crumbles', 'shy', 'hidden', 'winds', 'thorns', 'flips', 'curtains', 'stones', 'webs', 'belts', 'ice', 'fans', 'seesaws', 'planks']) {
       for (const [sx, ...rest] of s[key] || []) L[key].push([x + sx, ...rest]);
     }
     for (const [ex, ey] of s.embers || []) L.embers.push({ x: x + ex, y: ey, sec: i });
@@ -527,6 +539,9 @@ export function buildLevel(level, size) {
       for (const o of s[key] || []) L[key].push({ ...o, x: x + o.x, ...(o.on && { on: o.on.map(id) }) });
     }
     for (const key of ['pads', 'movers', 'saws']) for (const o of s[key] || []) L[key].push({ ...o, x: x + o.x });
+    for (const key of ['beams', 'mirrors', 'eyes', 'guns', 'bubbles', 'imps', 'crystals']) {
+      for (const o of s[key] || []) L[key].push({ ...o, x: x + o.x, sec: i, ...(o.id && { id: id(o.id) }) });
+    }
     for (const o of s.portals || []) L.portals.push({ ...o, x: x + o.x, to: [x + o.to[0], o.to[1]], ...(o.on && { on: o.on.map(id) }) });
     for (const b of s.blocks || []) L.blocks.push({ ...b, x: x + b.x, sec: i });
     if (def.arena) { // zárt aréna, nincs hova megérkezni
@@ -534,11 +549,16 @@ export function buildLevel(level, size) {
       L.w = x + s.w;
       return;
     }
+    // Magas fejezet két oldalán a fal is magasabb, hogy ne lehessen átmászni a szomszédba.
+    const tall = s.tall || 0;
+    if (i && Math.max(tall, above)) L.solids.push([x - 1, -Math.max(tall, above), 1, Math.max(tall, above)]);
+    above = tall;
+    L.tall = Math.max(L.tall, tall);
     // mécses és fejezetkapu
     L.solids.push(floor(x + s.w, 7));
     L.sections.push({
       type, x, beacon: x + s.w + 1, echoes: s.echoes, twin: s.twin, mode: def.mode, trick: def.trick,
-      hint: (mods.hint || s.hint || def.hint) + (mods.chase ? ' Siess, jön a sötétség!' : ''), dark: mods.dark, chase: mods.chase ?? s.chase, grav: mods.grav ?? s.grav,
+      hint: (mods.hint || s.hint || def.hint) + (mods.chase ? ' Siess, jön a sötétség!' : ''), dark: mods.dark, chase: mods.chase ?? s.chase, grav: mods.grav ?? s.grav, rope: mods.rope ?? s.rope, untie: s.untie, flood: s.flood, tall,
     });
     if (!last) {
       L.solids.push(wall(x + s.w + 6, 14));

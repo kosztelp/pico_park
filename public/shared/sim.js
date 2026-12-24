@@ -8,16 +8,20 @@ export const PH = 30;
 export const LIGHT_R = 160;
 export const LEFT = 1, RIGHT = 2, JUMP = 4;
 
+export const TURN_R = 3.6 * T; // ilyen messziről fordítható el egy tükör
 const GRAV = 0.55, JUMP_V = 9.6, WALK = 3.4, ACC = 0.55, MAX_FALL = 12;
 const PUSH_V = 1.6, LIFT_V = 2, CRUMBLE = 40, REGROW = 130, CELL = 8 * T,
   WIND = 4.8, SHY_R = 140, HEAVY_JUMP = 6.8, EPS = 0.01, ICE_ACC = 0.07, SEESAW_V = 17, SMALL_JUMP = 7, SWING = 5;
+const WINCH = 2.8, BUBBLE_V = 1.7, IMP_V = 3.6, IMP_R = 3.8 * T, MOTH_R = 1.2 * T;
 export const SMALL = 0.5; // ekkorára zsugorodik, aki összemegy
 
 export const hit = (a, b) =>
   a.x < b.x + b.w - EPS && a.x + a.w > b.x + EPS && a.y < b.y + b.h - EPS && a.y + a.h > b.y + EPS;
 // Oda-vissza járó dolgok helye (movers, saws); a végeken lassít.
 const place = (m) => {
-  const k = (1 - Math.cos((m.t / m.period + m.phase) * 2 * Math.PI)) / 2;
+  const a = (m.t / m.period + m.phase) * 2 * Math.PI;
+  if (m.ring) return [m.bx + m.ring * T * Math.cos(a), m.by + m.ring * T * Math.sin(a)]; // óriáskerék
+  const k = (1 - Math.cos(a)) / 2;
   return [m.bx + m.dx * k, m.by + m.dy * k];
 };
 const rect = ([x, y, w, h], kind) => ({ kind, x: x * T, y: y * T, w: w * T, h: h * T });
@@ -61,8 +65,20 @@ export class World {
     this.movers = L.movers.map((m) => mover(m, 'mover'));
     this.saws = L.saws.map((m) => mover(m, 'saw'));
     this.moving = [...this.movers, ...this.saws];
+    const own = (list, f) => list.map((o) => ({ ...o, ...f(o), x: o.x * T, y: o.y * T }));
+    this.beams = own(L.beams, () => ({}));
+    this.mirrors = own(L.mirrors, () => ({}));
+    this.eyes = own(L.eyes, () => ({ lit: false, active: false }));
+    this.rays = [];
+    this.guns = own(L.guns, (o) => ({ t: 0, angle: o.a, by: null }));
+    this.bubbles = own(L.bubbles, (o) => ({ bx: o.x * T, base: o.y * T, to: o.to * T, t: o.phase || 0, up: false, by: null }));
+    this.imps = own(L.imps, (o) => ({ kind: 'imp', w: 22, h: 20, hx: o.x * T, hy: o.y * T, vx: 0, vy: 0, scare: 0, from: 0, caught: false }));
+    this.crystals = own(L.crystals, () => ({ lit: false }));
+    this.moth = null;
+    this.flood = null;
+    this.planks = L.planks.map(([x, y, w]) => ({ ...rect([x, y, w, 0.3], 'light'), lit: true }));
     // Csak felülről tartanak meg.
-    this.baseThin = [...this.lights, ...this.shy, ...this.crumbles, ...this.stones, ...this.webs, ...this.movers];
+    this.baseThin = [...this.planks, ...this.lights, ...this.shy, ...this.crumbles, ...this.stones, ...this.webs, ...this.movers];
     this.thin = this.baseThin;
     this.flips = L.flips.map(([x, y, w, h, c]) => ({ ...rect([x, y, w, h], 'solid'), c }));
     this.phase = 0;
@@ -94,6 +110,15 @@ export class World {
   enter(i) {
     this.section = i;
     this.chase = null;
+    this.flood = null;
+    const { x, beacon } = this.L.sections[i], here = (list) => list.filter((o) => o.sec === i);
+    this.near = { // ami az éppen játszott fejezethez tartozik
+      beams: here(this.beams), mirrors: here(this.mirrors), eyes: here(this.eyes), guns: here(this.guns), bubbles: here(this.bubbles),
+      imps: here(this.imps), crystals: here(this.crystals), walls: this.solids.filter((o) => o.x + o.w >= (x - 1) * T && o.x <= (beacon + 6) * T),
+    };
+    this.rays = [];
+    for (const p of this.players || []) { this.letGo(p); p.free = false; }
+    this.moth = this.near.crystals.length ? { x: (x + beacon) / 2 * T, y: 3 * T, mode: 'alszik', t: 0, lure: null } : null;
     // A kész fejezetek ládái eltűnnek, hogy ne lehessen őket áttolni a következőbe.
     for (const b of this.blocks) if (b.sec < i) Object.assign(b, { gone: true, y: -9999 });
     this.beacon = { x: this.L.sections[i].beacon * T, y: 16 * T, w: 4 * T, h: 3 * T, inside: 0 };
@@ -115,6 +140,7 @@ export class World {
     const p = this.players.find((q) => q.id === id);
     if (!p) return;
     this.dropEmber(p);
+    this.letGo(p);
     this.players = this.players.filter((q) => q !== p);
     for (const q of this.players) if (q.support === p) q.support = null;
     // Mindkét jelből maradjon legalább egy, különben a színes köves fejezetek megoldhatatlanok.
@@ -123,8 +149,17 @@ export class World {
   }
 
   spawn(p, slot) {
+    this.letGo(p);
     const sx = this.L.sections[this.section].x + 1;
-    Object.assign(p, { x: sx * T + (slot % 6) * 30, y: 19 * T - p.h, vx: 0, vy: 0, support: null, coyote: 0, buffer: 0, boost: false, ported: false });
+    Object.assign(p, { x: sx * T + (slot % 6) * 30, y: 19 * T - p.h, vx: 0, vy: 0, support: null, coyote: 0, buffer: 0, boost: false, ported: false, fly: false, off: 0, free: false });
+  }
+
+  // Kiszáll az ágyúból vagy a buborékból.
+  letGo(p) {
+    if (p.gun) p.gun.by = null;
+    if (p.bub) Object.assign(p.bub, { by: null, up: false, t: 0 });
+    p.gun = p.bub = null;
+    p.fly = false;
   }
 
   respawn(id) {
@@ -163,9 +198,10 @@ export class World {
     for (const o of this.curtains) if (o.team !== b.team) yield o;
     for (const o of this.blocks) if (o !== b) yield o;
     yield* this.lifts;
+    if (b.hang) return; // akit a kötélen felhúznak, elcsúszik a társai közt
     for (const p of this.players) {
       // A kigyúlt toronynál már nem akadályozzuk egymást, különben nem férnénk be.
-      if (p !== b && !(b.kind === 'player' && (this.safe(p) || this.safe(b)))) yield p;
+      if (p !== b && !(b.kind === 'player' && (this.safe(p) || this.safe(b))) && !p.gun && !b.gun) yield p;
     }
   }
 
@@ -221,6 +257,7 @@ export class World {
       return;
     }
     this.time++;
+    this.stepBeams();
     this.stepPlates();
     this.stepMoving();
     this.stepLights();
@@ -228,13 +265,17 @@ export class World {
     this.stepLifts();
     this.stepBlocks();
     this.stepPlayers();
+    this.stepImps();
+    this.stepMoth();
+    this.stepFlood();
     this.stepChase();
     this.falls += this.events.filter((e) => e === 'splash').length;
     this.stepGoal();
   }
 
   active(ids) {
-    return this.plates.some((p) => p.active && ids.includes(p.id)) || this.seqs.some((q) => q.done && ids.includes(q.id));
+    return this.plates.some((p) => p.active && ids.includes(p.id)) || this.seqs.some((q) => q.done && ids.includes(q.id)) ||
+      this.eyes.some((e) => e.active && ids.includes(e.id)) || (this.moth?.mode === 'legyőzve' && ids.includes(`${this.section}:moly`));
   }
 
   // Egy lapra való érkezés: jó volt-e a sorrendben?
@@ -265,6 +306,7 @@ export class World {
       if (!q.done && q.window && q.progress && ++q.timer > q.window) { q.progress = 0; this.events.push('wrong'); }
     }
     for (const pl of this.plates) {
+      if (pl.imp) { this.trap(pl); continue; }
       const on = (b) => b.x + b.w / 2 >= pl.x && b.x + b.w / 2 <= pl.x + pl.w && Math.abs((pl.up ? b.y : b.y + b.h) - pl.y) < 4;
       const direct = this.bodies().filter(on);
       if (direct.length && !pl.down) this.hitPlate(pl.id);
@@ -274,7 +316,7 @@ export class World {
       pl.active = (pl.latch && pl.active) || heavy || pl.count >= this.need(pl.need);
     }
     for (const g of this.gates) {
-      const want = g.on ? this.active(g.on) : g.sec < this.section;
+      const want = g.all ? g.on.every((id) => this.active([id])) : g.on ? this.active(g.on) : g.sec < this.section;
       // Nem csukódik rá senkire.
       g.open = want || (g.open && [...this.players, ...this.blocks].some((b) => hit(b, g)));
     }
@@ -287,6 +329,15 @@ export class World {
     const p = this.players.find((q) => q.id === id), { trick } = this.sectionInfo();
     if (!p || this.won) return;
     if (trick === 'valt') this.flip();
+    for (const o of this.imps) if (!o.caught && Math.hypot(o.x - p.x, o.y - p.y) < 7 * T) Object.assign(o, { scare: 40, from: p.x });
+    if (this.moth) this.moth.lure = { id, t: 300 };
+    if (this.near.guns.length) {
+      // A társ lövi ki a benne ülőt; ha nincs, aki kint lenne, saját magát is kilőheti.
+      const out = this.players.some((q) => !q.gun);
+      for (const o of this.near.guns) if (o.by !== null && (o.by !== id || !out)) this.shoot(o);
+    }
+    const m = this.near.mirrors.map((o) => [Math.hypot(o.x - p.x - p.w / 2, o.y - p.y - p.h / 2), o]).sort((a, b) => a[0] - b[0])[0];
+    if (m && m[0] < TURN_R) { m[1].turn = 1 - m[1].turn; this.pending = 'mirror'; }
     if (trick === 'csere') {
       const q = this.players.filter((o) => o.team !== p.team).sort((a, b) => Math.abs(a.x - p.x) - Math.abs(b.x - p.x))[0];
       if (q) this.swap(p, q);
@@ -375,6 +426,12 @@ export class World {
       for (const p of others) if (p.y + PH < l.y + 14) { p.y = l.y - PH; p.vy = 0; }
       for (const p of riders) {
         const next = { x: p.x, y: p.y + dy, w: PW, h: PH };
+        // Aki felfelé menet félig lelóg egy perem alá, azt a lift fölé tolja vissza.
+        const edge = dy < 0 && this.solids.find((s) => hit(next, s));
+        if (edge) {
+          const x = edge.x + EPS >= l.x + l.w ? edge.x - PW : edge.x + edge.w <= l.x + EPS ? edge.x + edge.w : p.x;
+          if (!this.solids.some((s) => hit({ ...next, x }, s))) p.x = x;
+        }
         if (dy < 0 || !this.solids.some((s) => hit(next, s))) p.y += dy; // a peremen állót nem húzza a falba
       }
     }
@@ -429,9 +486,17 @@ export class World {
       return d >= 0 ? b.x - a.x : a.x - b.x;
     });
     for (const p of byX) {
+      if (p.gun || p.bub) continue;
       const dir = dirOf(p);
       if (dir) p.face = dir;
       const target = dir * WALK * (p.slow || 1) - (this.windy(p) ? WIND : 0);
+      if (p.fly) { // ágyúból kilőve: a lendület viszi, alig kormányozható
+        const was = p.x;
+        p.vx += dir * 0.1;
+        this.moveX(p, p.vx);
+        if (Math.abs(p.x - was) < Math.abs(p.vx) - 0.5) Object.assign(p, { vx: 0, fly: false });
+        continue;
+      }
       const acc = p.support && this.ice.some((l) => this.stands(p, l)) ? ICE_ACC : ACC;
       p.vx += Math.max(-acc, Math.min(acc, target - p.vx));
       const before = p.x;
@@ -442,6 +507,8 @@ export class World {
     }
     // Függőlegesen alulról felfelé, hogy a torony alja mozduljon előbb.
     for (const p of [...this.players].sort((a, b) => b.y - a.y)) {
+      if (p.off) p.off--;
+      if (p.gun || p.bub) { this.ride(p); continue; }
       const pressed = (p.input & JUMP) && !(p.prev & JUMP);
       p.buffer = pressed ? 6 : Math.max(0, p.buffer - 1);
       p.coyote = p.support ? 5 : Math.max(0, p.coyote - 1);
@@ -459,20 +526,26 @@ export class World {
       const speed = p.vy, air = !p.support;
       p.support = this.moveY(p, p.vy);
       if (p.support && air && speed > SWING) landed.push(p);
+      if (p.support) p.fly = false;
       p.prev = p.input;
       const pad = p.support && this.pads.find((l) => this.stands(p, l));
       if (pad) { this.launch(p, pad.v); this.events.push('boing'); }
     }
     this.stepSeesaws(landed);
     this.stepPortals();
+    this.stepBoarding();
+    this.stepRope();
+    let lost = false;
     this.players.forEach((p, i) => {
       if (p.y > this.height + 60 || (p.up && p.y < -200) || this.water.some((w) => hit(p, w)) || this.thorns.some((w) => hit(p, w)) ||
         this.saws.some((c) => Math.hypot(c.x - Math.max(p.x, Math.min(p.x + p.w, c.x)), c.y - Math.max(p.y, Math.min(p.y + p.h, c.y))) < c.r - 3)) {
         this.events.push('splash');
         this.dropEmber(p);
         this.spawn(p, i);
+        lost = true;
       }
     });
+    if (lost && this.sectionInfo().rope) this.players.forEach((p, i) => { this.dropEmber(p); this.spawn(p, i); }); // egy kötélen vagytok
   }
 
   launch(p, v) { Object.assign(p, { vy: -v, support: null, coyote: 0, buffer: 0, boost: true }); }
@@ -490,6 +563,231 @@ export class World {
         if (up.length) this.events.push('boing');
       }
     }
+  }
+
+  // ---------- ágyú, buborék ----------
+  stepBoarding() {
+    for (const o of this.near.guns) {
+      if (o.b !== undefined) { o.t++; o.angle = o.a + (o.b - o.a) * (1 - Math.cos(o.t / o.period * 2 * Math.PI)) / 2; }
+      if (o.by !== null) continue;
+      const p = this.players.find((q) => !q.off && !q.gun && !q.bub && Math.hypot(q.x + q.w / 2 - o.x, q.y + q.h / 2 - o.y) < 0.8 * T);
+      if (!p) continue;
+      for (const q of this.players) if (q.support === p) q.support = null;
+      Object.assign(p, { gun: o, fly: false, support: null, vx: 0, vy: 0, x: o.x - p.w / 2, y: o.y - p.h / 2, prev: p.input });
+      o.by = p.id;
+      this.events.push('small');
+    }
+    for (const o of this.near.bubbles) {
+      o.t++;
+      if (!o.up) {
+        if (o.t % o.period) continue;
+        Object.assign(o, { up: true, x: o.bx, y: o.base });
+      } else if (o.by === null) {
+        o.y -= BUBBLE_V;
+        if (o.y < o.to) { o.up = false; continue; }
+      }
+      if (o.by !== null) continue;
+      const p = this.players.find((q) => !q.off && !q.gun && !q.bub && Math.hypot(q.x + q.w / 2 - o.x, q.y + q.h / 2 - o.y) < 0.95 * T);
+      if (!p) continue;
+      for (const q of this.players) if (q.support === p) q.support = null;
+      Object.assign(p, { bub: o, fly: false, support: null, vx: 0, vy: 0, prev: p.input });
+      o.by = p.id;
+      this.events.push('bubble');
+    }
+  }
+  ride(p) {
+    const pressed = (p.input & JUMP) && !(p.prev & JUMP), o = p.bub;
+    p.prev = p.input;
+    p.support = null;
+    if (p.gun) {
+      if (!pressed) return;
+      this.letGo(p);
+      Object.assign(p, { vx: 0, vy: -7, off: 40 });
+      return;
+    }
+    const dir = ((p.input & RIGHT) ? 1 : 0) - ((p.input & LEFT) ? 1 : 0), y = p.y, x = p.x;
+    if (dir) p.face = dir;
+    p.vx += Math.max(-0.15, Math.min(0.15, dir * 2.3 - p.vx));
+    this.moveX(p, p.vx);
+    if (Math.abs(p.x - x) < Math.abs(p.vx) - 0.5) p.vx = 0;
+    this.moveY(p, -BUBBLE_V);
+    Object.assign(o, { x: p.x + p.w / 2, y: p.y + p.h / 2 });
+    if (!pressed && o.y > o.to && y - p.y > 0.5) return;
+    this.letGo(p);
+    Object.assign(p, { vy: pressed ? -JUMP_V : -6, off: 25, boost: true });
+    this.events.push('pop');
+  }
+  shoot(o) {
+    const p = this.players.find((q) => q.id === o.by), a = o.angle * Math.PI / 180;
+    o.by = null;
+    if (!p) return;
+    Object.assign(p, { gun: null, fly: true, boost: true, off: 45, vx: o.v * Math.cos(a), vy: -o.v * Math.sin(a), support: null, coyote: 0, buffer: 0 });
+    this.pending = 'boom';
+  }
+
+  // ---------- kötél: a szomszédok össze vannak kötve ----------
+  stepRope() {
+    const { rope, untie, x } = this.sectionInfo(), R = rope * T, list = this.players;
+    if (!rope || list.length < 2) return;
+    // A cél előtt leveszik a kötelet: két ember közt akkor oldódik el, ha már mindketten odaértek (így senki nem marad le).
+    if (untie) for (const p of list) if (p.support) p.free = p.x > (x + untie[0]) * T || p.y + p.h <= untie[1] * T + 1;
+    const free = (p) => !p.gun && !p.bub;
+    list.forEach((p, i) => { // aki lóg, azt a magasabban álló társa felhúzza, amíg nyomja az ugrást
+      if (p.support || !free(p) || !(p.input & JUMP)) { p.hang = false; return; }
+      if (p.vy < -WINCH) return;
+      const q = [list[i - 1], list[i + 1]].find((o) => o && o.support && o.y < p.y + (p.hang ? 1.4 * T : -10) && (o.free || Math.hypot(o.x - p.x, o.y - p.y) < R + T));
+      p.hang = !!q;
+      if (!q) return;
+      if (p.y <= q.y - 4 && !list.some((o) => o !== p && hit(p, o))) { Object.assign(p, { hang: false, vy: -4, vx: Math.sign(q.x - p.x) * WALK, boost: true }); return; }
+      const y = p.y;
+      this.moveY(p, -WINCH);
+      this.moveX(p, Math.sign(q.x - p.x) * Math.min(p.y === y ? 2.6 : 0.8, Math.abs(q.x - p.x)));
+      Object.assign(p, { vx: 0, vy: 0, boost: true });
+    });
+    const grip = (p) => (!free(p) ? 3 : !p.support ? 0 : p.input & 3 ? 1 : 2);
+    const pull = (p, q, by) => {
+      const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
+      this.moveX(p, dx / d * by);
+      if (!p.support || dy < 0) { const s = this.moveY(p, dy / d * by); if (dy > 0 && s) p.support = s; }
+      const out = (p.vx * dx + p.vy * dy) / d;
+      if (out < 0) { p.vx -= out * dx / d; p.vy -= out * dy / d; p.boost = true; }
+    };
+    for (let k = 0; k < 4; k++) {
+      for (let i = 1; i < list.length; i++) {
+        const a = list[i - 1], b = list[i], over = Math.hypot(a.x - b.x, a.y - b.y) - R;
+        if (over <= 0 || over > R || (a.free && b.free)) continue; // aki most lépett be, még nincs rákötve
+        const ga = grip(a), gb = grip(b);
+        if (ga === gb) { pull(a, b, over / 2); pull(b, a, over / 2); } else if (ga < gb) pull(a, b, over); else pull(b, a, over);
+      }
+    }
+  }
+
+  // ---------- fénysugár ----------
+  // Tengelyirányú sugár a legközelebbi akadályig; a tükrökön derékszögben fordul.
+  stepBeams() {
+    const { beams, mirrors, eyes, walls } = this.near;
+    if (!beams.length) return;
+    const block = [...walls, ...this.gates.filter((o) => !o.open), ...this.blocks.filter((o) => !o.gone), ...this.flips.filter((o) => o.c === this.phase),
+      ...this.lifts, ...this.players, ...(this.echoes || [])];
+    const seen = new Set();
+    this.rays = beams.map((o) => {
+      let { x, y, dx, dy } = o, last = null;
+      const path = [x, y];
+      for (let k = 0; k < 14; k++) {
+        let far = 70 * T, end = null;
+        for (const s of block) {
+          if (dx ? y <= s.y || y >= s.y + s.h : x <= s.x || x >= s.x + s.w) continue;
+          const back = dx ? (dx > 0 ? s.x + s.w - x : x - s.x) : dy > 0 ? s.y + s.h - y : y - s.y;
+          if (back <= 0) continue; // mögöttünk van
+          const d = Math.max(0, dx ? (dx > 0 ? s.x - x : x - s.x - s.w) : dy > 0 ? s.y - y : y - s.y - s.h);
+          if (d < far) { far = d; end = null; }
+        }
+        for (const m of [...mirrors, ...eyes]) {
+          const along = (m.x - x) * dx + (m.y - y) * dy, side = Math.abs(dx ? m.y - y : m.x - x);
+          if (m !== last && along > 0 && side < 0.45 * T && along <= far) { far = along; end = m; }
+        }
+        x += dx * far; y += dy * far;
+        path.push(x, y);
+        if (!end) break;
+        if (end.turn === undefined) { seen.add(end); break; }
+        [dx, dy] = end.turn ? [dy, dx] : [-dy, -dx];
+        last = end;
+      }
+      return path;
+    });
+    for (const e of eyes) {
+      e.lit = seen.has(e);
+      const on = (e.latch && e.active) || e.lit !== !!e.dark;
+      if (on && !e.active) this.events.push('chime');
+      e.active = on;
+    }
+  }
+
+  // ---------- árnymanók: menekülnek a fény elől ----------
+  stepImps() {
+    for (const o of this.near.imps) {
+      if (o.caught) continue;
+      const mid = o.x + o.w / 2;
+      let flee = 0;
+      const p = this.players.filter((q) => !q.gun && Math.abs(q.y + q.h - o.y - o.h) < 2.6 * T && Math.abs(q.x + q.w / 2 - mid) < IMP_R)
+        .sort((a, b) => Math.abs(a.x - o.x) - Math.abs(b.x - o.x))[0];
+      if (o.scare) { o.scare--; flee = Math.sign(mid - o.from) || 1; }
+      if (p) flee = Math.sign(mid - p.x - p.w / 2) || 1;
+      o.vx += Math.max(-0.4, Math.min(0.4, flee * IMP_V - o.vx));
+      const x = o.x;
+      this.moveX(o, o.vx);
+      if (flee && o.support?.kind === 'solid' && Math.abs(o.x - x) < 0.5 && Math.abs(o.vx) > 1) o.vy = -6.6; // kis lépcsőre felugrik
+      o.vy = Math.min(MAX_FALL, o.vy + GRAV);
+      o.support = this.moveY(o, o.vy);
+      if (o.y > this.height || this.water.some((w) => hit(o, w)) || this.thorns.some((w) => hit(o, w))) Object.assign(o, { x: o.hx, y: o.hy, vx: 0, vy: 0, scare: 0 });
+    }
+  }
+  // Csapda: csak manót fog meg, és nem engedi el.
+  trap(pl) {
+    if (pl.active) return;
+    const o = this.imps.find((i) => !i.caught && i.x + i.w / 2 > pl.x && i.x + i.w / 2 < pl.x + pl.w && Math.abs(i.y + i.h - pl.y) < 4);
+    if (!o) return;
+    Object.assign(o, { caught: true, x: pl.x + pl.w / 2 - o.w / 2 });
+    pl.active = true;
+    this.events.push('trap');
+  }
+
+  // ---------- a Nagy Moly ----------
+  // A fény vonzza: aki felvillan, azt követi. Föléje repül, remeg, aztán lecsap. Ha kristályra csap, az kigyullad.
+  stepMoth() {
+    const m = this.moth, { crystals } = this.near;
+    if (!m || m.mode === 'legyőzve') return;
+    const s = this.sectionInfo(), lit = crystals.filter((c) => c.lit).length;
+    const inside = this.players.filter((p) => p.x > (s.x + 7) * T && p.x < s.beacon * T);
+    m.t++;
+    if (m.lure && !--m.lure.t) m.lure = null;
+    const p = inside.find((q) => q.id === m.lure?.id) || inside.sort((a, b) => Math.abs(a.x - m.x) - Math.abs(b.x - m.x))[0];
+    const mode = (to) => { m.mode = to; m.t = 0; };
+    const drift = (tx, ty, v) => { m.x += Math.max(-v, Math.min(v, tx - m.x)); m.y += Math.max(-v, Math.min(v, ty - m.y)); };
+    if (m.mode === 'alszik') { if (p) mode('keres'); return; }
+    if (m.mode === 'keres') {
+      if (!p) { drift((s.x + s.beacon) / 2 * T, 6 * T, 1.5); return; }
+      const x = p.x + p.w / 2;
+      drift(x, Math.min(p.y - 6 * T, 10 * T), 2.4 + lit * 0.4);
+      if (Math.abs(m.x - x) < 12 && m.t > 70) { mode('remeg'); this.events.push('moth'); }
+    } else if (m.mode === 'remeg') {
+      if (m.t > 46 - lit * 6) mode('csap');
+    } else if (m.mode === 'csap') {
+      const body = { x: m.x - 20, y: m.y - 10, w: 40, h: 40 };
+      const c = crystals.find((o) => !o.lit && Math.abs(o.x - m.x) < 1.4 * T && m.y > o.y - 1.2 * T);
+      const floor = this.near.walls.some((o) => hit(body, o)) || m.y > 20 * T;
+      if (c) {
+        c.lit = true;
+        this.events.push('chime');
+        if (crystals.every((o) => o.lit)) { m.mode = 'legyőzve'; m.t = 0; this.events.push('lit'); return; }
+        mode('kábult');
+      } else if (floor) { mode('kábult'); this.events.push('thud'); } else m.y += 11;
+    } else if (m.t > 75) mode('keres'); // kábult
+    if (m.mode === 'csap') {
+      this.players.forEach((q, i) => {
+        if (Math.hypot(q.x + q.w / 2 - m.x, q.y + q.h / 2 - m.y) > MOTH_R) return;
+        this.events.push('splash');
+        this.dropEmber(q);
+        this.spawn(q, i);
+      });
+    }
+  }
+
+  // Emelkedő ár egy toronyban: akit elér, az miatt mindenki alulról kezdi.
+  stepFlood() {
+    const { flood: f, x } = this.sectionInfo();
+    if (!f) return;
+    const inside = this.players.filter((p) => p.x < (x + f.w) * T);
+    if (!this.flood) {
+      if (inside.length && (inside.every((p) => p.y < 16 * T) || inside.some((p) => p.y < 6 * T))) this.flood = { y: 21 * T };
+      return;
+    }
+    this.flood.y = Math.max(this.flood.y - f.v / (1 + 0.5 * Math.max(0, this.players.length - 2)), (f.to ?? -99) * T);
+    if (!inside.some((p) => p.y + p.h * 0.6 > this.flood.y)) return;
+    this.flood = null;
+    this.events.push('splash');
+    // Aki már átért a tornyon, az marad.
+    this.players.forEach((p, i) => { if (inside.includes(p)) { this.dropEmber(p); this.spawn(p, i); } });
   }
 
   // Kapupár: ugyanazzal a lendülettel jössz ki, amivel bementél.
@@ -564,6 +862,16 @@ export class World {
       po: this.portals.map((p) => (p.open ? 1 : 0)).join(''),
       ss: this.seesaws.map((q) => q.tilt),
       ch: this.chase && r(this.chase.x),
+      ...(this.sectionInfo().rope && { ro: this.players.slice(1).map((p, i) => (p.free && this.players[i].free ? 0 : 1)).join('') }),
+      ...(this.near.beams.length && { ry: this.rays.map((v) => v.map(r)) }),
+      ...(this.eyes.length && { ey: this.eyes.map((o) => (o.active ? 1 : 0)).join('') }),
+      ...(this.mirrors.length && { mi: this.mirrors.map((o) => o.turn).join('') }),
+      ...(this.guns.length && { gu: this.guns.map((o) => [Math.round(o.angle), o.by ?? 0]) }),
+      ...(this.near.bubbles.length && { bu: this.near.bubbles.map((o) => [r(o.x), r(o.y), o.up ? 1 : 0]) }),
+      ...(this.imps.length && { im: this.imps.map((o) => [r(o.x), r(o.y), o.caught ? 1 : 0, Math.abs(o.vx) > 0.5 ? Math.sign(o.vx) : 0]) }),
+      ...(this.crystals.length && { cy: this.crystals.map((o) => (o.lit ? 1 : 0)).join('') }),
+      ...(this.moth && { mo: [r(this.moth.x), r(this.moth.y), this.moth.mode, this.moth.t] }),
+      ...(this.flood && { fl: r(this.flood.y) }),
     };
   }
 }

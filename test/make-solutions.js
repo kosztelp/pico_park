@@ -7,12 +7,12 @@ import { replay, search } from './solver.js';
 import { SOLO_LEVELS, SOLO_SECTIONS } from '../public/shared/solo.js';
 import { LIBS, parse } from '../public/shared/maps.js';
 
-const mode = (n, k) => SOLO_SECTIONS[SOLO_LEVELS[n].sections[k][0]].mode;
+const mode = (n, k) => SOLO_SECTIONS[SOLO_LEVELS[n].sections[k][0]].mode, big = (n, k) => SOLO_SECTIONS[SOLO_LEVELS[n].sections[k][0]].big;
 if (isMainThread) {
   const file = new URL('./solo-solutions.json', import.meta.url);
   const old = existsSync(file) ? JSON.parse(readFileSync(file)) : {}, out = {}, jobs = [];
   SOLO_LEVELS.forEach((level, n) => level.sections.forEach((_, k) => {
-    if (mode(n, k) === 'echo') return;
+    if (mode(n, k) === 'echo' || big(n, k)) return; // ezeket robot játssza (solo-bots.js)
     const id = `${n}.${k}`;
     out[id] = old[id];
     if (!old[id] || !replay(level, k, old[id].split(' ').map((v) => v.split('x').map(Number)))) jobs.push([n, k]);

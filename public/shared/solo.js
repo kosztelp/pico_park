@@ -7,8 +7,10 @@
 //   csere – helyet cserél a kijelölt szoborral
 //   zsugor – összemegy és visszanő
 //   ido – megállítja a legközelebbi mozgó dolgot
+//   nagy – felvillanás: tükröt fordít, ágyút süt el, csalogatja a molyt (big.js)
 import { World, T, PW, PH, LEFT, RIGHT, JUMP, SMALL, hit } from './sim.js';
 import { MAP_SECTIONS, MAP_WORLDS, MAP_LEVELS } from './maps.js';
+import { BIG_SOLO_SECTIONS, BIG_SOLO_WORLDS, BIG_SOLO_LEVELS } from './big.js';
 
 export const TRICK = 8;
 export const REC_MAX = 720; // legfeljebb 12 mp-es felvétel
@@ -181,7 +183,7 @@ export const SOLO_SECTIONS = {
   },
 };
 // A fejezettípusok a létszámot kapják első paraméternek; itt nincs rá szükség.
-Object.assign(SOLO_SECTIONS, MAP_SECTIONS);
+Object.assign(SOLO_SECTIONS, MAP_SECTIONS, BIG_SOLO_SECTIONS);
 const defs = Object.fromEntries(Object.entries(SOLO_SECTIONS).map(([k, v]) => [k, { ...v, make: (_, ...a) => v.make(...a) }]));
 export const soloLevel = (name, ...sections) => ({ name, sections, defs });
 
@@ -309,6 +311,9 @@ export class SoloWorld extends World {
     if (this.mode === 'flip' && p.support) {
       Object.assign(p, { up: !p.up, support: null, coyote: 0, vy: 0 });
       events.push('flip');
+    } else if (this.mode === 'nagy') {
+      this.flare(p.id);
+      events.push('flare');
     } else if (this.mode === 'valt') {
       this.flip();
     } else if (this.mode === 'csere') {
@@ -379,8 +384,8 @@ export class SoloWorld extends World {
   }
 }
 
-export const SOLO_WORLDS = ['Árnyék', 'Ikrek', 'Bukfenc', 'Kavalkád', 'Visszhang', ...MAP_WORLDS];
-// Világonként 4 pálya, pályánként 5 fejezet.
+export const SOLO_WORLDS = ['Árnyék', 'Ikrek', 'Bukfenc', 'Kavalkád', 'Visszhang', ...MAP_WORLDS, ...BIG_SOLO_WORLDS];
+// Világonként 4 pálya, pályánként 5 fejezet (az utolsó két világban 8).
 export const SOLO_LEVELS = [
   // I. Árnyék
   soloLevel('Az első árnyék', ['tarts', 1], ['lepcso', 1], ['mentokotel', 1], ['levego', 6], ['tarts', 2]),
@@ -456,5 +461,5 @@ export const SOLO_LEVELS = [
   soloLevel('Lámpás a levegőben', ['fenyjaro', 5, 1], ['terasz'], ['duett', [0, 1, 0, 1, 0, 1]], ['mentokotel', 2], ['kolanc', 13]),
   soloLevel('Zenekar', ['duett', [1, 0, 1, 0, 1, 0]], ['letra'], ['ajtosor'], ['fenyjaro', 4, 3], ['katapult']),
   soloLevel('Az utolsó felvétel', ['terasz'], ['kolanc', 14], ['duett', [0, 1, 0, 1, 0, 1, 0, 1]], ['szakadek', 11], ['fenyjaro', 5, 1]),
-  ...MAP_LEVELS.map((l) => soloLevel(...l)),
+  ...[...MAP_LEVELS, ...BIG_SOLO_LEVELS].map((l) => soloLevel(...l)),
 ];

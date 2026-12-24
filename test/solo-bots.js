@@ -1,7 +1,7 @@
 // Robot az árnyékos fejezetekhez, csak gombnyomásokkal. A többi fejezetet a solver.js oldja meg.
 import { SoloWorld, TRICK } from '../public/shared/solo.js';
 import { T, RIGHT, JUMP } from '../public/shared/sim.js';
-import { go, mount, wait } from './bots.js';
+import { go, mount, solve, wait } from './bots.js';
 
 function* press(p) { p.input = TRICK; yield; p.input = 0; yield; }
 function* fly(w, p, x) { // felugrik, majd jobbra az x-ig
@@ -244,5 +244,17 @@ export function playEcho(level, section, w = new SoloWorld(level, section)) {
     try { if (bot.next().done) throw new Error('nem teljesült'); } catch (e) { throw new Error(`${e.message} – ${where()}`); }
     w.step();
     if (t > 7200) throw new Error(`elakadt – ${where()}`);
+  }
+}
+
+// A big.js fejezeteit a közös pályák robotja játssza végig, egyedül.
+export function playBig(level, section, w = new SoloWorld(level, section)) {
+  w.spec = level;
+  for (let i = 0; i < 20; i++) w.step();
+  const bot = solve(w), where = () => `${level.sections[section].join(' ')}: x=${(w.me.x / T - w.L.sections[section].x).toFixed(1)} y=${(w.me.y / T).toFixed(1)}`;
+  for (let t = 0; !w.won && w.section === section; t++) {
+    try { bot.next(); } catch (e) { throw new Error(`${e.message} – ${where()}`); }
+    w.step();
+    if (t > 14400) throw new Error(`elakadt – ${where()}`);
   }
 }

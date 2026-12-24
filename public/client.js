@@ -1,7 +1,8 @@
 import { fullButtons, mustTurn, toggleFull, turnButton, turned, updateTurn } from './view.js';
 import { LEVELS, WORLDS, buildLevel } from './shared/levels.js';
-import { World, T, TICK_MS, PW, PH, LEFT, RIGHT, JUMP, SMALL } from './shared/sim.js';
+import { World, T, TICK_MS, PW, PH, LEFT, RIGHT, JUMP, SMALL, TURN_R } from './shared/sim.js';
 import { SOLO_LEVELS, SOLO_WORLDS, SoloWorld, TRICK } from './shared/solo.js';
+import { bigBack, bigFront, bigGleam, bigLights } from './big-art.js';
 import { CAREFUL, FAST, FINISHED, MAX_FALLS, count, parFor, record } from './shared/score.js';
 import { decode, idOf, toLevel } from './shared/custom.js';
 import { GAMES, MIXED, Series, VERSUS, WINS, arenaOf, isVersus } from './shared/versus.js';
@@ -176,21 +177,21 @@ function setLevel(n, z) {
 function setChapter(c) {
   chapter = c;
   $('lvChapter').textContent = isVersus(levelIdx) ? `${VERSUS - levelIdx}. kör` : `Fejezet: ${c + 1}/${level.sections.length}`;
-  $('lvHint').textContent = level.sections[c].hint + (level.sections[c].mode ? trickHelp() : '');
+  $('lvHint').textContent = (coarse.matches ? level.sections[c].hint.replace('(E)', '(✦)') : level.sections[c].hint) + (level.sections[c].mode ? trickHelp() : '');
   showTrick();
 }
 
 const coarse = matchMedia('(pointer: coarse)');
 const trickHelp = () => {
   const m = level.sections[chapter].mode;
-  return m === 'twin' ? '' : ` (${coarse.matches ? '✦ gomb' : 'E'})`;
+  return m === 'twin' || m === 'nagy' ? '' : ` (${coarse.matches ? '✦ gomb' : 'E'})`;
 };
 // A ✦ gomb azt írja ki, amit éppen csinál.
 function showTrick() {
   const mode = alone() && level ? level.sections[chapter]?.mode : null;
   const label = isVersus(levelIdx) ? 'Lök' : mode === 'echo' ? (solo.world.rec ? 'Állj' : 'Felvétel')
     : mode === 'zsugor' ? (solo.world.me.small ? 'Megnő' : 'Összemegy')
-      : { flip: 'Fordít', valt: 'Vált', csere: 'Csere', ido: 'Megállít' }[mode || level?.sections[chapter]?.trick] || '';
+      : { flip: 'Fordít', valt: 'Vált', csere: 'Csere', ido: 'Megállít', tukor: 'Fordít', lo: 'Tűz', csali: 'Csali' }[mode === 'nagy' ? level.sections[chapter].trick : mode || level?.sections[chapter]?.trick] || '';
   $('trick').hidden = mode === 'twin' || (alone() && !!level && !mode);
   $('trick').classList.toggle('big', !!label);
   if ($('trick').lastElementChild.textContent !== label) {
@@ -214,6 +215,9 @@ for (const p of [saved.solo, saved.duo, online, customSave]) {
     p.stars = {};
     for (const [n, t] of Object.entries(p.best)) p.stars[n] = FINISHED | (t <= parFor(p === saved.solo, n) ? FAST : 0);
   }
+  // A 7–60. közös pálya hosszabb lett: a régi idejük már nem összemérhető, a csillagok maradnak.
+  if ((p === saved.duo || p === online) && p.v !== 2) for (let n = 6; n < 60; n++) delete p.best[n];
+  p.v = 2;
 }
 
 function startLocal(duo, n, section = 0, time = 0, falls = 0, custom = null, back = '') {
@@ -340,6 +344,7 @@ function localFrame(now) {
     if (solo.pulse > -1) solo.pulse--;
     w.step();
     w.events.forEach(sound);
+    if (!duo && w.events.includes('flare')) flares.set(1, now);
     if (w.section !== chapter) { setChapter(w.section); saveLocal(); }
     if (w.won) {
       if (!solo.winTicks++) {
@@ -867,6 +872,14 @@ function sound(name) {
   if (name === 'portal') note(700, 0, 0.35, 'sine', 0.09, 180);
   if (name === 'small') note(420, 0, 0.18, 'triangle', 0.08, 900);
   if (name === 'big') note(600, 0, 0.22, 'triangle', 0.09, 220);
+  if (name === 'bubble') note(500, 0, 0.16, 'sine', 0.09, 760);
+  if (name === 'pop') note(900, 0, 0.07, 'square', 0.04, 300);
+  if (name === 'boom') { note(120, 0, 0.35, 'sawtooth', 0.12, 40); note(300, 0.02, 0.3, 'triangle', 0.09, 900); }
+  if (name === 'mirror') note(1200, 0, 0.12, 'triangle', 0.07, 1600);
+  if (name === 'chime') [880, 1175, 1568].forEach((f, i) => note(f, i * 0.07, 0.4, 'sine', 0.08));
+  if (name === 'trap') { note(300, 0, 0.08, 'square', 0.06, 180); note(520, 0.1, 0.25); }
+  if (name === 'moth') note(90, 0, 0.6, 'sawtooth', 0.07, 150);
+  if (name === 'thud') note(80, 0, 0.3, 'sine', 0.2, 35);
   if (name === 'freeze') note(1300, 0, 0.35, 'sine', 0.07, 1250);
   if (name === 'rec') note(660, 0, 0.12, 'square', 0.03);
   if (name === 'snap') note(900, 0, 0.3, 'sine', 0.1, 220);
@@ -899,6 +912,7 @@ function sample(now) {
   if (!b) return a;
   return mix(a, b, Math.max(0, Math.min(1, (tick - a.k) / (b.k - a.k))));
 }
+const pairs = (a, b, t) => b.map((v, j) => (a?.length === b.length ? [lerp(a[j][0], v[0], t), lerp(a[j][1], v[1], t), ...v.slice(2)] : v));
 // Két pillanatkép közti állapot.
 function mix(a, b, t) {
   const old = new Map(a.p.map((p) => [p[0], p]));
@@ -910,6 +924,10 @@ function mix(a, b, t) {
     e: b.e.map((v, j) => [lerp(a.e[j][0], v[0], t), lerp(a.e[j][1], v[1], t), v[2], v[3]]),
     mv: b.mv.map((v, j) => [lerp(a.mv[j][0], v[0], t), lerp(a.mv[j][1], v[1], t), v[2]]),
     ch: a.ch && b.ch ? lerp(a.ch, b.ch, t) : b.ch,
+    ...(b.bu && { bu: pairs(a.bu, b.bu, t) }),
+    ...(b.im && { im: pairs(a.im, b.im, t) }),
+    mo: b.mo && pairs([a.mo || b.mo], [b.mo], t)[0],
+    fl: b.fl === undefined || a.fl === undefined ? b.fl : lerp(a.fl, b.fl, t),
     ec: b.ec?.map((v, j) => (a.ec.length === b.ec.length ? [lerp(a.ec[j][0], v[0], t), lerp(a.ec[j][1], v[1], t), v[2], v[3]] : v)),
   };
 }
@@ -952,10 +970,13 @@ const THEMES = {
   csillag: theme('bolygok', ['#07061a', '#1d1442', '#4a2a68'], ['#33235c', '#261a49', '#1a1236'], '#b48cf0', '#120c28'),
   ketvilag: theme('ketvilag', ['#3a2440', '#7a4660', '#d08a70'], ['#6a4560', '#523650', '#3a2740'], '#d8c7b0', '#241a30'),
   kert: theme('oszlopok', ['#28405a', '#7d93a0', '#e6cfa8'], ['#7f9583', '#61796d', '#475f57'], '#9fc06b', '#26393a'),
+  tukor: theme('uveg', ['#12304a', '#3f7c96', '#f0d9b0'], ['#4f8ba0', '#3a6d84', '#28516a'], '#ffe3a1', '#1a3448'),
+  felho: theme('felhok', ['#2a5f9e', '#7fb6e0', '#ffe6d0'], ['#a9cbe6', '#86b0d6', '#6592bf'], '#ffffff', '#33598a'),
+  moly: theme('molyok', ['#150f26', '#3d2a55', '#8a5a78'], ['#38284e', '#2a1e3e', '#1e152e'], '#c9a9ff', '#17101f'),
   fu: theme('fuszalak', ['#19493f', '#69a26a', '#e4e39a'], ['#4f8a55', '#3a7048', '#29553b'], '#b7d957', '#1b3a2a'),
 };
-const COOP_THEMES = ['alkony', 'erdo', 'parazs', 'delibab', 'ejfel', 'vasar', 'jeg', 'ora', 'tenger', 'csillag'];
-const SOLO_THEMES = ['alkony', 'delibab', 'ejfel', 'parazs', 'erdo', 'ketvilag', 'kert', 'fu', 'ora', 'csillag'];
+const COOP_THEMES = ['alkony', 'erdo', 'parazs', 'delibab', 'ejfel', 'vasar', 'jeg', 'ora', 'tenger', 'csillag', 'tukor', 'felho', 'moly'];
+const SOLO_THEMES = ['alkony', 'delibab', 'ejfel', 'parazs', 'erdo', 'ketvilag', 'kert', 'fu', 'ora', 'csillag', 'felho', 'moly'];
 const palette = () => THEMES[level?.theme || (alone() ? SOLO_THEMES[Math.floor(levelIdx / 4)] : COOP_THEMES[Math.floor(levelIdx / 6)]) || 'alkony'];
 
 const disc = (x, y, r, fill) => { g.fillStyle = fill; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
@@ -1086,6 +1107,36 @@ const SCENES = {
       g.fillStyle = `${c}30`; g.beginPath(); g.moveTo(x + 200, y - 40); g.lineTo(x + 230, y + 10); g.lineTo(x + 200, y + 60); g.lineTo(x + 170, y + 10); g.fill();
     });
   },
+  uveg(vw, vh, now) {
+    each(210, 0.3, vw, (x, i) => { // üvegtornyok, néha megcsillannak
+      const h = 190 + seed(i, 210), y = vh * 0.88, w = 46 + seed(i, 40);
+      g.fillStyle = '#bfe4ee50'; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - h + 40); g.lineTo(x + w / 2, y - h); g.lineTo(x + w, y - h + 40); g.lineTo(x + w, y); g.fill();
+      g.fillStyle = '#ffffff30'; g.beginPath(); g.moveTo(x + w / 2, y); g.lineTo(x + w / 2, y - h); g.lineTo(x + w, y - h + 40); g.lineTo(x + w, y); g.fill();
+      const f = Math.sin(now / 900 + i * 1.7); if (f > 0.8) glow(x + w / 2, y - h + 8, 34, '#fff3c8', (f - 0.8) * 1.6);
+    });
+  },
+  felhok(vw, vh, now) {
+    each(330, 0.22, vw + 200, (x0, i) => {
+      const x = x0 + Math.sin(now / 6000 + i) * 30, y = vh * (0.2 + seed(i, 45) / 100), k = 0.7 + seed(i, 6) / 10;
+      g.globalAlpha = 0.6; g.fillStyle = '#ffffff'; g.beginPath();
+      for (const [dx, dy, r] of [[-52, 8, 26], [-20, -8, 36], [22, -4, 40], [58, 10, 24]]) { g.moveTo(x + (dx + r) * k, y + dy * k); g.arc(x + dx * k, y + dy * k, r * k, 0, 7); }
+      g.roundRect(x - 78 * k, y + 6 * k, 160 * k, 28 * k, 14 * k); g.fill();
+      g.globalAlpha = 1;
+    });
+  },
+  molyok(vw, vh, now) {
+    glow(vw * 0.7, vh * 0.3, 170, '#c9a9ff', 0.35); disc(vw * 0.7, vh * 0.3, 34, '#e0d0f0');
+    each(300, 0.3, vw, (x, i) => { // száraz, hálós ágak
+      const h = 220 + seed(i, 140), y = vh * 0.9;
+      g.strokeStyle = '#1a1228'; g.lineWidth = 9; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + 12, y - h * 0.6, x - 8, y - h); g.stroke();
+      g.lineWidth = 4; g.beginPath(); g.moveTo(x + 5, y - h * 0.55); g.lineTo(x + 70, y - h * 0.85); g.moveTo(x + 3, y - h * 0.7); g.lineTo(x - 60, y - h * 0.95); g.stroke();
+      g.strokeStyle = '#c9b8e050'; g.lineWidth = 1.5; g.beginPath(); for (let k = 1; k < 4; k++) { g.moveTo(x - 60 * k / 4, y - h * (0.7 + k * 0.0625)); g.quadraticCurveTo(x, y - h * 0.75, x + 70 * k / 4, y - h * (0.55 + k * 0.075)); } g.stroke();
+    });
+    for (let i = 0; i < 9; i++) {
+      const x = (((now * 0.018 * (1 + i % 3) + i * 260 - camX * 0.2) % (vw + 80)) + vw + 80) % (vw + 80) - 40, y = vh * (0.18 + (i % 5) * 0.11) + Math.sin(now / 400 + i * 2) * 20, f = 3 + Math.abs(Math.sin(now / 90 + i)) * 7;
+      g.fillStyle = '#d9c8f0a0'; g.beginPath(); g.ellipse(x - f / 2, y, f, 5, 0.5, 0, 7); g.ellipse(x + f / 2, y, f, 5, -0.5, 0, 7); g.fill();
+    }
+  },
   oszlopok(vw, vh) {
     each(260, 0.3, vw, (x, i) => {
       const h = 150 + seed(i, 130), y = vh * 0.87, broken = seed(i, 3) === 0;
@@ -1116,6 +1167,7 @@ function drops(vw, vh, now, n, speed, color, size) {
 }
 
 function backdrop(vw, vh, now, lit, s) {
+  const up = level ? Math.max(0, -camY - Math.max(0, vh - 704)) : 0; // toronyban a dombok lassan lemaradnak
   const pal = palette();
   const sky = g.createLinearGradient(0, 0, 0, vh);
   sky.addColorStop(0, pal.sky[0]);
@@ -1138,11 +1190,11 @@ function backdrop(vw, vh, now, lit, s) {
     g.moveTo(0, vh);
     for (let x = 0; x <= vw + 16; x += 16) {
       const u = (x + camX * par) * f + k * 9;
-      g.lineTo(x, vh * y + Math.sin(u) * amp + Math.sin(u * 2.3) * amp * 0.35);
+      g.lineTo(x, vh * y + up * par * 0.7 + Math.sin(u) * amp + Math.sin(u * 2.3) * amp * 0.35);
     }
     g.lineTo(vw, vh);
     g.fill();
-    if (k === 1) SCENES[pal.kind](vw, vh, now, s);
+    if (k === 1) { g.save(); g.translate(0, up * 0.12); SCENES[pal.kind](vw, vh, now, s); g.restore(); }
   });
 }
 
@@ -1262,38 +1314,47 @@ function follow(cam, x, vw) {
   return Math.abs(target - cam) > 700 ? target : cam + (target - cam) * 0.12;
 }
 
-function drawWorld(s, now, vw, vh) {
-  // Alacsony képernyőn közelebb vagyunk, ezért függőlegesen is követünk.
-  const own = s.p.filter((p) => followed.includes(p[0])), mine = own.length || !s.vs ? own : s.p; // aki kiesett, a többieket nézi
-  const wantY = mine.length ? mine.reduce((a, p) => a + p[2], 0) / mine.length - vh * 0.5 : camY;
+// Függőleges kamera: egy képernyőn elfér a pálya, csak a toronyfejezetek nyúlnak feljebb.
+// Alacsony képernyőn közelebb vagyunk, ezért ott mindig követünk.
+function followY(cam, y, vh, s) {
   const under = $('touch').hidden ? 0 : s.vs ? 110 : 70; // a gombok a talajra kerüljenek, ne a játékra
-  camY = vh >= 704 + under ? -(vh - 704 - under) * 0.6 : // álló telefonon lejjebb kerül a pálya
-     camY + (Math.max(-60, Math.min(704 + under - vh, wantY)) - camY) * 0.12;
-  let xs = (alone() ? s.p : mine).map((p) => p[1] + PW / 2).sort((a, b) => a - b);
-  if (alone()) xs = [(xs[0] + xs.at(-1)) / 2]; // az ikreddel együtt vagy középen
-  const apart = xs.length === 2 && own.length === 2 ? xs[1] - xs[0] : 0;
+  const fits = vh >= 704 + under, tall = (level.sections[s.c].tall || 0) * T;
+  const low = fits ? -(vh - 704 - under) * 0.6 : 704 + under - vh, high = Math.min(low, fits && !tall ? low : -60 - tall);
+  const target = Math.max(high, Math.min(low, y - vh * 0.5));
+  return Math.abs(target - cam) > 1600 ? target : cam + (target - cam) * 0.12;
+}
+
+function drawWorld(s, now, vw, vh) {
+  const own = s.p.filter((p) => followed.includes(p[0])), mine = own.length || !s.vs ? own : s.p; // aki kiesett, a többieket nézi
+  let at = (alone() ? s.p : mine).map((p) => ({ id: p[0], x: p[1] + PW / 2, y: p[2] })).sort((a, b) => a.x - b.x);
+  const mean = (k) => at.reduce((a, p) => a + p[k], 0) / at.length;
+  if (alone()) at = [{ x: (at[0].x + at.at(-1).x) / 2, y: mean('y') }]; // az ikreddel együtt vagy középen
+  const two = at.length === 2 && own.length === 2, tall = level.sections[s.c].tall;
+  const apart = two ? at[1].x - at[0].x : 0, high = two && tall ? Math.abs(at[1].y - at[0].y) : 0;
   // Két külön küszöb, hogy a határon ne villogjon oda-vissza.
   const fits = s.vs && level.w * T <= vw; // az egész aréna látszik
-  if (!split && apart > vw - 160 && !fits) split = [camX, camX + vw / 2];
-  else if (split && apart < vw - 320) { camX = (split[0] + split[1] - vw / 2) / 2; split = null; }
+  if (!split && (apart > vw - 160 || high > vh - 200) && !fits) split = at.map((p, i) => ({ id: p.id, x: camX + i * vw / 2, y: camY }));
+  else if (split && apart < vw - 320 && high < vh - 330) { camX = (split[0].x + split[1].x - vw / 2) / 2; camY = (split[0].y + split[1].y) / 2; split = null; }
 
-  if (split) {
+  if (split && at.length === 2) {
     const half = vw / 2;
-    split = split.map((cam, i) => follow(cam, xs[i], half));
+    if (at[0].id !== split[0].id && apart < half) at.reverse(); // egymás fölött nem cserélnek oldalt
+
+    split = split.map((cam, i) => ({ id: at[i].id, x: follow(cam.x, at[i].x, half), y: followY(cam.y, at[i].y, vh, s) }));
     split.forEach((cam, i) => {
       g.save();
       g.beginPath();
       g.rect(i * half, 0, half, vh);
       g.clip();
       g.translate(i * half, 0);
-      camX = cam;
+      camX = cam.x; camY = cam.y;
       drawView(s, now, half, vh);
       g.restore();
     });
     g.fillStyle = '#14283a';
     g.fillRect(half - 3, 0, 6, vh);
   } else {
-    if (xs.length) camX = follow(camX, xs.reduce((a, x) => a + x, 0) / xs.length, vw);
+    if (at.length) { camX = follow(camX, mean('x'), vw); camY = followY(camY, mean('y'), vh, s); }
     drawView(s, now, vw, vh);
   }
   showClock(s);
@@ -1476,7 +1537,9 @@ function drawView(s, now, vw, vh) {
     if (y === 0 && w > 1) { g.fillStyle = moss; g.fillRect(x * T, h * T - 6, w * T, 6); } // plafon
     if (y > 0) { g.fillStyle = moss; g.fillRect(x * T, y * T, w * T, 6); }
   }
+  const big = { g, L, s, now, seen, glow, rr, text, camY, vh, turnR: TURN_R, mine: (id) => followed.includes(id) || alone(), lamp: (id) => COLORS[room?.members.find((m) => m.id === id)?.color ?? 0] };
   drawTops(now, seen);
+  bigBack(big);
   // Feliratok a talajon, ezért a talaj után rajzoljuk őket.
   L.plates.forEach((p, i) => {
     if (p.need > 1 && s.pl[i] !== '1' && seen(p.x, p.w)) text(`${p.need} fő`, (p.x + p.w / 2) * T, p.y * T + 28, 17);
@@ -1528,7 +1591,8 @@ function drawView(s, now, vw, vh) {
     for (const d of [-5, 5]) g.fillRect(x + PW / 2 + d + face * 4 - 1.5, y + 17, 3.5, 5);
     g.globalAlpha = 1;
   });
-  for (const p of s.p) drawPlayer(p, room?.members.find((m) => m.id === p[0]), now, !!room && followed.includes(p[0]));
+  for (const p of s.p) if (!s.gu?.some((o) => o[1] === p[0])) drawPlayer(p, room?.members.find((m) => m.id === p[0]), now, !!room && followed.includes(p[0]));
+  bigFront(big);
   s.e.forEach((e, i) => { if (!e[2]) drawEmber(e[0], e[1] + (e[3] ? 0 : Math.sin(now / 350) * 3), now, L.embers[i].heavy); });
   for (const [x, y, w, h] of L.water) {
     if (!seen(x, w)) continue;
@@ -1558,7 +1622,10 @@ function drawView(s, now, vw, vh) {
   }
   if (s.vs) drawArena(s, now, vw, vh);
   g.restore();
-  if (here.dark && !s.w) drawDark(s, now, vw, vh, L);
+  if (here.dark && !s.w) {
+    drawDark(s, now, vw, vh, L);
+    g.save(); g.translate(-camX, -camY); bigGleam(big); g.restore();
+  }
   if (!plain) drawEmotes(s, now, vw, vh);
 }
 
@@ -1605,6 +1672,7 @@ function drawDark(s, now, vw, vh, L) {
     hole(p[1] + 13, p[2] + 15, 165 + (age < 1800 ? 330 * (1 - age / 1800) : 0));
   }
   s.ec?.forEach((e) => hole(e[0] + 13, e[1] + 15, 90));
+  bigLights({ L, s }).forEach((v) => hole(...v));
   s.e.forEach((e) => { if (!e[2]) hole(e[0], e[1], 70); });
   L.sections.forEach((q, i) => { if (i < s.c || (i === s.c && s.bc[0])) hole((q.beacon + 2) * T, 17 * T, 190); });
   g.drawImage(veil, 0, 0, vw, vh);
@@ -1751,7 +1819,9 @@ function frame() {
   if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
   if (workshop.open) { workshop.frame(now, W, H, dpr); requestAnimationFrame(frame); return; }
   // Telefonon közelebb megyünk, hogy ne legyen minden apró.
-  const near = coarse.matches && room?.playing ? (isVersus(levelIdx) ? 0.64 : 0.75) * dpr : 0;
+  let near = coarse.matches && room?.playing ? (isVersus(levelIdx) ? 0.64 : 0.75) * dpr : 0;
+  const here = level?.sections[Math.max(0, chapter)];
+  if (near && here && level.mirrors.some((o) => o.x > here.x && o.x < here.beacon)) near *= 0.84; // a fény útja férjen a képre
   let scale = Math.max(H / 704 * 0.5, Math.min(W / 1000, H / 704), Math.min(near, W / 620));
   // Tükrös fejezetnél az egész teremnek látszania kell.
   const sec = solo && level?.sections[chapter];

@@ -1,8 +1,8 @@
 # Pislák
 
 Online kooperatív puzzle-platformer 2–6 játékosnak, böngészőben. Kis lámpások visznek
-parazsat a kialudt világítótoronyhoz. 60 pálya van tíz világban, mindegyik
-6 fejezetből áll. Van egyszemélyes mód is, 40 saját pályával. A fejezetek végén mécses az ellenőrzőpont. A tornyok magassága a létszámhoz igazodik.
+parazsat a kialudt világítótoronyhoz. 78 pálya van tizenhárom világban,
+6–10 fejezettel. Van egyszemélyes mód is, 48 saját pályával. A fejezetek végén mécses az ellenőrzőpont. A tornyok magassága a létszámhoz igazodik.
 
 ## Indítás
 
@@ -67,6 +67,13 @@ Nyisd meg a megosztott linket, vagy olvasd be a lobbiban lévő QR-kódot. Joyst
 
 Alkony, erdő, parázs, délibáb és éjfél után: **Vásár** (libikóka, mérleg, trambulin), **Jégmező** (jég, saját jelű kövek és függönyök),
 **Óramű** (mozgó pallók, fűrészek, futószalag), **Mélytenger** (örvények, sötét járatok) és **Csillagköz** (kis gravitáció, színváltás, helycsere, üldöző sötétség).
+A három nagy világ (`public/shared/big.js`), pályánként 9–10 fejezettel; elemeik a 7. pályától a régebbiekben is felbukkannak:
+
+- **Tükörváros** – fénysugár elforgatható tükrökkel, árnyékra nyíló szemek, zsilip, a csapatot összekötő kötél
+- **Felhővár** – ágyú (a társad lő ki), kormányozható buborék, óriáskerék, tornyok, emelkedő ár
+- **Molyfészek** – terelhető árnymanók, három zár egy kapun, és a Nagy Moly, amelyet a fényeddel csalsz a kristályokra
+
+A tornyokban a kamera függőlegesen is követ, és ketten egy gépen a kép akkor is kettéválik, ha magasságban távolodtok el.
 
 ## Nézni az egyik eszközön, irányítani a másikon
 
@@ -87,7 +94,7 @@ játékosnak készült pálya a szobákban is elindítható, a pályalista vég�
 
 ## Egyedül
 
-Az „Egyedül játszom” gomb 40 pályát nyit meg, pályánként 5 fejezettel. A böngészőben fut, ezért nincs hálózati késése.
+Az „Egyedül játszom” gomb 48 pályát nyit meg, pályánként 5, az utolsó két világban 8 fejezettel. A böngészőben fut, ezért nincs hálózati késése.
 A trükkgomb az E, telefonon a ✦:
 
 - **Árnyék** – felveszi a mozgásodat; leállításkor visszakerülsz az elejére, az árnyékod pedig megismétli
@@ -100,12 +107,14 @@ A trükkgomb az E, telefonon a ✦:
 - **Porszem** – összemész: átférsz a réseken, megtart a pókháló, felkap a szél, de alig ugrasz
 - **Időfék** – megállítasz egy mozgó pallót vagy fűrészt
 - **Káosz** – mind együtt, néha sötétben vagy üldözéssel
+- **Égi torony**, **Szürkület** – a nagy világok elemei egyedül: tornyok, ágyú, buborék, tükrök, manók, a Nagy Moly
 
 Az Időfék néhány fejezetén ügyes időzítéssel a gomb nélkül is át lehet jutni.
 
 ## Felépítés
 
 - `public/shared/levels.js` – fejezettípusok (`SECTIONS`) és a belőlük összerakott pályák (`LEVELS`)
+- `public/shared/big.js`, `public/big-art.js` – a nagy világok fejezetei, pályái és rajzai
 - `public/shared/sim.js` – fizika és szabályok, 60 lépés/mp
 - `public/shared/solo.js` – az egyszemélyes mód trükkjei, fejezetei és pályái
 - `public/shared/maps.js` – a karakterekből kirakott egyszemélyes pályák

@@ -1,10 +1,11 @@
 // Robotjátékosok: minden fejezettípushoz tudnak egy megoldást, csak gombnyomásokkal.
 import { split } from '../public/shared/levels.js';
+import { bigScripts } from './big-bots.js';
 import { World, T, PW, PH, LEFT, RIGHT, JUMP } from '../public/shared/sim.js';
 
 const G = 19;
-const cx = (p) => p.x + PW / 2;
-function* all(gens) {
+export const cx = (p) => p.x + PW / 2;
+export function* all(gens) {
   let live = gens;
   while (live.length) { live = live.filter((g) => !g.next().done); if (live.length) yield; }
 }
@@ -47,20 +48,20 @@ export function* mount(w, p, on, from) {
   yield* wait(12);
 }
 // Tornyot épít x-nél; a team[0] van alul. A többiek hátrébb várnak.
-function* tower(w, team, x, k, from) {
+export function* tower(w, team, x, k, from) {
   const members = team.slice(0, k + 1), rest = team.slice(k + 1);
   yield* go(w, members[0], x, { tol: 4 });
   yield* spread(w, [...members.slice(1), ...rest], (from ?? x - 1.3) - 1.2);
   for (let j = 1; j < members.length; j++) yield* mount(w, members[j], members[j - 1], from);
   return members.at(-1);
 }
-function* leap(w, p, x) { // a torony tetejéről jobbra
+export function* leap(w, p, x) { // a torony tetejéről jobbra
   p.input = JUMP;
   yield* wait(12);
   for (let i = 0; i < 12; i++) { p.input = RIGHT | JUMP; yield; }
   yield* go(w, p, x);
 }
-function* push(w, team, b, x) {
+export function* push(w, team, b, x) {
   while (b.x < x * T) { team.forEach((p) => { p.input = RIGHT; }); yield; }
   team.forEach((p) => { p.input = 0; });
   yield* wait(40);
@@ -511,7 +512,8 @@ function* hop(w, t, stones, end, pause = 0) {
   }
 }
 // Sorba állnak x-től hátrafelé; ha egymásba akadnak, újraosztják a helyeket.
-function* spread(w, list, x) {
+// walk: keskeny helyen a más fején álló nem ugrik, csak lesétál a sor végén.
+export function* spread(w, list, x, walk = false) {
   const riding = () => list.filter((p) => p.support?.kind === 'player');
   for (let done = false; !done;) {
     list.sort((a, b) => b.x - a.x);
@@ -521,14 +523,14 @@ function* spread(w, list, x) {
       done = false;
       list.forEach((q) => { q.input = 0; });
       for (let t = 0; t < 200 && (!p.support || p.support.kind === 'player'); t++) {
-        p.input = LEFT | (t % 40 < 20 ? JUMP : 0);
+        p.input = LEFT | (t % 40 < 20 && !(walk && t < 120) ? JUMP : 0);
         yield;
       }
       p.input = 0;
     }
   }
 }
-function* until(gen, stop) { while (!stop() && !gen.next().done) yield; }
+export function* until(gen, stop) { while (!stop() && !gen.next().done) yield; }
 
 export function* solve(w) {
   for (let i = w.section; i < w.L.sections.length; i++) {
@@ -544,7 +546,7 @@ export function* solve(w) {
       embers: () => w.embers.filter((e) => e.sec === i),
     };
     yield* spread(w, ctx.team(), X + 6.6);
-    yield* scripts[s.type](ctx, ...split(w.spec.sections[i].slice(1)).args);
+    yield* (scripts[s.type] || bigScripts[s.type])(ctx, ...split(w.spec.sections[i].slice(1)).args);
     // Sorban odaállnak, hogy minden parázs odaérjen; ha már ég, befér mindenki.
     yield* until(spread(w, ctx.team(), s.beacon + 4.4), () => w.beacon.lit);
     yield* until(all(ctx.team().map((p) => go(w, p, s.beacon + 2, { tol: 40 }))), () => w.section !== i || w.won);
